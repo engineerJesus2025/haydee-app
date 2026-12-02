@@ -19,7 +19,6 @@ import TasaDolarCard from './TasaDolarCard';
 export default function ModalFormularioGasto({ visible, onClose, modo = 'crear', gastoAEditar = null }) {
   const { colores } = useTema();
   const esEdicion = modo === 'editar';
-  const [mostrarDatePicker, setMostrarDatePicker] = useState(false);
 
   const montoRef = useRef(null);
   const descripcionRef = useRef(null);
@@ -41,6 +40,11 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
     escaneado,
     infoOcr,
     validarFechaGasto,
+    mostrarDatePicker, 
+    abrirDatePicker, 
+    fechaDatePicker, 
+    displayDatePicker, 
+    onChangeFechaPicker
   } = useFormularioGasto(onClose, { modo, gastoAEditar, visible });
 
   const validaciones = useValidaciones();
@@ -334,59 +338,37 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
           required: 'La fecha es obligatoria',
           validate: validarFechaGasto,
         }}
-        render={({ field: { onChange, value } }) => {
-          const fechaActualDate = (() => {
-            if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-              const [y, m, d] = value.split('-').map(Number);
-              return new Date(y, m - 1, d);
-            }
-            return new Date();
-          })();
+        render={({ field: { value } }) => (
+          <>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={abrirDatePicker}
+              style={[
+                styles.datePickerBoton,
+                {
+                  backgroundColor: colores.inputBackground || colores.card,
+                  borderColor: errors.fecha_detalle ? '#e74c3c' : colores.border,
+                },
+              ]}
+            >
+              <Icon name="calendar" size={18} color="#95a5a6" />
+              <Text style={[styles.datePickerTexto, { color: value ? colores.text : colores.textPlaceholder }]}>
+                {value || 'Seleccionar fecha'}
+              </Text>
+              <Icon name="chevron-down-outline" size={18} color={colores.textPlaceholder} />
+            </TouchableOpacity>
 
-          const handleCambioFecha = (event, selectedDate) => {
-            if (Platform.OS === 'android') {
-              setMostrarDatePicker(false);
-            }
-            if (event.type === 'set' && selectedDate) {
-              const yyyy = selectedDate.getFullYear();
-              const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
-              const dd = String(selectedDate.getDate()).padStart(2, '0');
-              onChange(`${yyyy}-${mm}-${dd}`);
-            }
-          };
-
-          return (
-            <>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={() => setMostrarDatePicker(true)}
-                style={[
-                  styles.datePickerBoton,
-                  {
-                    backgroundColor: colores.inputBackground || colores.card,
-                    borderColor: errors.fecha_detalle ? '#e74c3c' : colores.border,
-                  },
-                ]}
-              >
-                <Icon name="calendar" size={18} color="#95a5a6" />
-                <Text style={[styles.datePickerTexto, { color: value ? colores.text : colores.textPlaceholder }]}>
-                  {value || 'Seleccionar fecha'}
-                </Text>
-                <Icon name="chevron-down-outline" size={18} color={colores.textPlaceholder} />
-              </TouchableOpacity>
-
-              {mostrarDatePicker && (
-                <DateTimePicker
-                  value={fechaActualDate}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  maximumDate={new Date()}
-                  onChange={handleCambioFecha}
-                />
-              )}
-            </>
-          );
-        }}
+            {mostrarDatePicker && (
+              <DateTimePicker
+                value={fechaDatePicker}
+                mode="date"
+                display={displayDatePicker}
+                maximumDate={new Date()}
+                onChange={onChangeFechaPicker}
+              />
+            )}
+          </>
+        )}
       />
       <ErrorFormulario error={errors.fecha_detalle} />
 

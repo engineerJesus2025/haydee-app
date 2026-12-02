@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { View, ScrollView, TouchableOpacity, Text, TextInput, StyleSheet } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useTema } from '../hooks/useTema';
 import { useFormularioPago } from '../hooks/useFormularioPago';
@@ -30,9 +31,10 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
     requiereBanco, requiereCuenta,
     esAdmin, tasaDolar, equivalenteDolares, apartamentoSeleccionado,
     cargandoMensualidades, onError, pendienteMensualidadSeleccionada,
-    validarMontoContraDeuda, montoRetenidoPorPendientes,
+    validarMontoContraDeuda, validarFechaPago, montoRetenidoPorPendientes,
     escanearComprobante, escanerCargando, OCR_HABILITADO, escaneado,
     setValue, infoOcr, apartamentosCandidatos, candidatosMensualidad,
+    mostrarDatePicker, abrirDatePicker, fechaDatePicker, displayDatePicker, onChangeFechaPicker,
   } = useFormularioPago(onClose, { modo, pagoAEditar, visible });
 
   const validaciones = useValidaciones();
@@ -385,19 +387,47 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
       )}
 
       {/* 8. FECHA */}
-      <CampoFormulario
-        tituloLabel="Fecha del Comprobante"
-        iconoLabel={{ nombre: 'calendar-outline', color: '#3498db' }}
+      <LabelInput titulo="Fecha del Comprobante" icono={{ nombre: 'calendar-outline', color: '#3498db' }} />
+      <Controller
         control={control}
         name="fecha_pago"
         rules={{
           required: 'La fecha es obligatoria',
-          pattern: { value: /^\d{4}-\d{2}-\d{2}$/, message: 'Formato requerido: AAAA-MM-DD' },
+          validate: validarFechaPago,
         }}
-        iconoInput={{ nombre: 'calendar', color: '#95a5a6' }}
-        error={errors.fecha_pago}
-        placeholder="AAAA-MM-DD"
+        render={({ field: { value } }) => (
+          <>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={abrirDatePicker}
+              style={[
+                styles.datePickerBoton,
+                {
+                  backgroundColor: colores.inputBackground || colores.card,
+                  borderColor: errors.fecha_pago ? '#e74c3c' : colores.border,
+                },
+              ]}
+            >
+              <Icon name="calendar" size={18} color="#95a5a6" />
+              <Text style={[styles.datePickerTexto, { color: value ? colores.text : colores.textPlaceholder }]}>
+                {value || 'Seleccionar fecha'}
+              </Text>
+              <Icon name="chevron-down-outline" size={18} color={colores.textPlaceholder} />
+            </TouchableOpacity>
+
+            {mostrarDatePicker && (
+              <DateTimePicker
+                value={fechaDatePicker}
+                mode="date"
+                display={displayDatePicker}
+                maximumDate={new Date()}
+                onChange={onChangeFechaPicker}
+              />
+            )}
+          </>
+        )}
       />
+      <ErrorFormulario error={errors.fecha_pago} />
 
       {/* 9. SECCIÓN BANCARIA (banco → cuenta → referencia) */}
       {requiereBanco && (
@@ -585,5 +615,19 @@ const styles = StyleSheet.create({
   chipTexto: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  datePickerBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 48,
+    marginBottom: 12,
+    gap: 10,
+  },
+  datePickerTexto: {
+    flex: 1,
+    fontSize: 15,
   },
 });

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { useDispatch } from 'react-redux';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   registrarPagoServidor,
@@ -34,6 +34,7 @@ export const useFormularioPago = (onClose, { modo = 'crear', pagoAEditar = null,
   const [imagenHash, setImagenHash] = useState(null);
   const [apartamentosCandidatos, setApartamentosCandidatos] = useState([]);
   const [candidatosMensualidad, setCandidatosMensualidad] = useState([]);
+  const [mostrarDatePicker, setMostrarDatePicker] = useState(false);
 
   const { esAdmin, usuario } = usePermisos();
 
@@ -62,6 +63,31 @@ export const useFormularioPago = (onClose, { modo = 'crear', pagoAEditar = null,
   const tipoPagoSeleccionado = watch('tipo_pago');
   const montoIngresado = watch('monto');
   const mensualidadSeleccionada = watch('mensualidad_id');
+
+  const fechaPagoActual = watch('fecha_pago');
+
+  const fechaDatePicker = useMemo(() => {
+    if (fechaPagoActual && /^\d{4}-\d{2}-\d{2}$/.test(fechaPagoActual)) {
+      const [y, m, d] = fechaPagoActual.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    return new Date();
+  }, [fechaPagoActual]);
+
+  const displayDatePicker = Platform.OS === 'ios' ? 'spinner' : 'default';
+  const abrirDatePicker = () => setMostrarDatePicker(true);
+
+  const onChangeFechaPicker = (event, selectedDate) => {
+    if (Platform.OS === 'android') {
+      setMostrarDatePicker(false);
+    }
+    if (event.type === 'set' && selectedDate) {
+      const yyyy = selectedDate.getFullYear();
+      const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const dd = String(selectedDate.getDate()).padStart(2, '0');
+      setValue('fecha_pago', `${yyyy}-${mm}-${dd}`, { shouldValidate: true });
+    }
+  };
 
   const pendienteMensualidadSeleccionada = useMemo(() => {
     if (!mensualidadSeleccionada) return null;
@@ -99,6 +125,32 @@ export const useFormularioPago = (onClose, { modo = 'crear', pagoAEditar = null,
       }
       return msg;
     }
+    return true;
+  };
+
+  const validarFechaPago = (valor) => {
+    if (!valor || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+      return 'Formato inválido (AAAA-MM-DD)';
+    }
+
+    const [anio, mes, dia] = valor.split('-').map(Number);
+    const fechaObj = new Date(anio, mes - 1, dia);
+
+    const esFechaReal =
+      fechaObj.getFullYear() === anio &&
+      fechaObj.getMonth() === mes - 1 &&
+      fechaObj.getDate() === dia;
+
+    if (!esFechaReal) {
+      return 'La fecha indicada no existe en el calendario';
+    }
+
+    const hoy = new Date();
+    hoy.setHours(23, 59, 59, 999);
+    if (fechaObj > hoy) {
+      return 'La fecha del comprobante no puede ser futura';
+    }
+
     return true;
   };
 
@@ -292,6 +344,7 @@ export const useFormularioPago = (onClose, { modo = 'crear', pagoAEditar = null,
   // reset al abrir y al cerrar
   useEffect(() => {
     limpiarEstadoOcr();
+    setMostrarDatePicker(false);
     pendingMensualidadIdRef.current = null;
 
     if (!visible) {
@@ -718,9 +771,10 @@ export const useFormularioPago = (onClose, { modo = 'crear', pagoAEditar = null,
     apartamentosDisponibles, mesesPendientes,
     requiereBanco, requiereCuenta,
     esAdmin, tasaDolar, equivalenteDolares, apartamentoSeleccionado, cargandoMensualidades, onError,
-    pendienteMensualidadSeleccionada, validarMontoContraDeuda,
+    pendienteMensualidadSeleccionada, validarMontoContraDeuda, validarFechaPago,
     escanearComprobante, escanerCargando,
     OCR_HABILITADO, escaneado, montoRetenidoPorPendientes, detalleMensualidadSeleccionada,
     setValue, infoOcr, imagenHash, apartamentosCandidatos, candidatosMensualidad,
+    mostrarDatePicker, abrirDatePicker, fechaDatePicker, displayDatePicker, onChangeFechaPicker,
   };
 };

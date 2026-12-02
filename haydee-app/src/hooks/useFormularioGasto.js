@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { crearGasto, fetchCatalogosGastos, modificarGasto } from '../store/slices/gastosSlice';
 import clienteApi from '../utils/clienteApi';
@@ -23,6 +23,7 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
   const [analisisFraude, setAnalisisFraude] = useState(null);
   const [metadatosOcr, setMetadatosOcr] = useState(null);
   const [imagenHash, setImagenHash] = useState(null);
+  const [mostrarDatePicker, setMostrarDatePicker] = useState(false);
 
   const {
     control, handleSubmit,
@@ -50,6 +51,30 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
   const montoActual = watch('monto');
   const descripcionActual = watch('descripcion_gasto');
   const tipoGastoIdSeleccionado = watch('tipo_gasto_id');
+  const fechaDetalleActual = watch('fecha_detalle');
+
+  const fechaDatePicker = useMemo(() => {
+    if (fechaDetalleActual && /^\d{4}-\d{2}-\d{2}$/.test(fechaDetalleActual)) {
+      const [y, m, d] = fechaDetalleActual.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+    return new Date();
+  }, [fechaDetalleActual]);
+
+  const displayDatePicker = Platform.OS === 'ios' ? 'spinner' : 'default';
+  const abrirDatePicker = () => setMostrarDatePicker(true);
+
+  const onChangeFechaPicker = (event, selectedDate) => {
+    if (Platform.OS === 'android') {
+      setMostrarDatePicker(false);
+    }
+    if (event.type === 'set' && selectedDate) {
+      const yyyy = selectedDate.getFullYear();
+      const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
+      const dd = String(selectedDate.getDate()).padStart(2, '0');
+      setValue('fecha_detalle', `${yyyy}-${mm}-${dd}`, { shouldValidate: true });
+    }
+  };
 
   const requiereBanco = ['TRANSFERENCIA', 'PAGO MOVIL'].includes(metodoPago);
 
@@ -148,6 +173,7 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
 
   // Reset completo al abrir o cerrar
   useEffect(() => {
+    setMostrarDatePicker(false);
     limpiarEstadoOcr();
 
     if (!visible) {
@@ -290,6 +316,25 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
       const json = respuesta.data;
       let camposRellenados = 0;
 
+      // Filtrar alertas de fraude irrelevantes para Gastos (apartamento/mensualidad) y cédula vacía
+      if (Array.isArray(json.analisis_fraude?.alertas)) {
+        const alertasLimpias = json.analisis_fraude.alertas.filter((a) => {
+          const texto = `${a.codigo || ''} ${a.mensaje || ''}`.toLowerCase();
+          const esCedulaSinDato = !json.datos?.cedula_origen && (texto.includes('cedula') || texto.includes('cédula'));
+          const esDePagos = texto.includes('apartamento') || texto.includes('mensualidad');
+          return !esCedulaSinDato && !esDePagos;
+        });
+
+        json.analisis_fraude = {
+          ...json.analisis_fraude,
+          alertas: alertasLimpias,
+          total_alertas: alertasLimpias.length,
+          ...(alertasLimpias.length === 0
+            ? { es_sospechoso: false, nivel_riesgo: 'BAJO', score_riesgo: 0 }
+            : {}),
+        };
+      }
+
       // Filtrar falsos positivos de cédula cuando el OCR no extrajo cédula ordenante
       if (!json.datos?.cedula_origen && Array.isArray(json.analisis_fraude?.alertas)) {
         const alertasFiltradas = json.analisis_fraude.alertas.filter((a) => {
@@ -373,7 +418,11 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
       const alertasFraude = (json.analisis_fraude?.alertas || []).map(
         a => `🚨 [${a.severidad}] ${a.mensaje}`
       );
-      const advertenciasUnicas = Array.from(new Set(json.advertencias || []));
+      const advertenciasFiltradas = (json.advertencias || []).filter((adv) => {
+        const texto = String(adv).toLowerCase();
+        return !texto.includes('apartamento') && !texto.includes('mensualidad');
+      });
+      const advertenciasUnicas = Array.from(new Set(advertenciasFiltradas));
       const mensajesAviso = [...alertasFraude, ...advertenciasUnicas];
 
       if (json.requiere_revision_manual) {
@@ -631,5 +680,10 @@ export const useFormularioGasto = (onClose, { modo = 'crear', gastoAEditar = nul
     escaneado,
     infoOcr,
     validarFechaGasto,
+    mostrarDatePicker, 
+    abrirDatePicker, 
+    fechaDatePicker, 
+    displayDatePicker, 
+    onChangeFechaPicker,
   };
 };

@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Modal, ActivityIndicator } from 'react-native';
 
 import HeaderPrincipal from '../components/HeaderPrincipal';
 import PagoCard from '../components/PagoCard';
@@ -176,6 +176,17 @@ export default function PagosScreen() {
         tasa={tasa}
       />
 
+      <Modal transparent visible={generandoRecibo} animationType="fade" statusBarTranslucent>
+        <View style={estilosPagos.overlayCarga}>
+          <View style={[estilosPagos.cajaCarga, { backgroundColor: colores.card }]}>
+            <ActivityIndicator size="large" color={colores.primario || '#3498db'} />
+            <Text style={[estilosPagos.textoCarga, { color: colores.textTitle }]}>
+              Generando recibo PDF...
+            </Text>
+          </View>
+        </View>
+      </Modal>
+
       <CargandoOverlay visible={cargandoDetalle} mensaje="Obteniendo recibo..." />
     </View>
   );
@@ -184,4 +195,22 @@ export default function PagosScreen() {
 const getEstilosPagos = (colores) => StyleSheet.create({
   mainContentContainer: { flex: 1, backgroundColor: colores.background },
   title: { fontSize: 24, fontWeight: '700', color: colores.textTitle, marginBottom: 16, paddingHorizontal: 4 },
+  overlayCarga: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cajaCarga: {
+    paddingVertical: 24,
+    paddingHorizontal: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    gap: 12,
+    elevation: 6,
+  },
+  textoCarga: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
 });
