@@ -6,6 +6,7 @@ import {
   isFulfilled 
 } from '@reduxjs/toolkit';
 import clienteApi from '../../utils/clienteApi';
+import {wrapApiError} from '../../utils/apiError';
 
 // Historial de Mensualidades 
 export const fetchMensualidades = createAsyncThunk(
@@ -18,13 +19,7 @@ export const fetchMensualidades = createAsyncThunk(
       if (respuesta.data.estatus) return respuesta.data.datos;
       return rejectWithValue(respuesta.data.mensaje);
     } catch (error) {
-      const errorPlano = {
-        tipo: 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de comunicación con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -41,15 +36,7 @@ export const fetchResumenFinanciero = createAsyncThunk(
       if (respuesta.data.estatus) return respuesta.data.datos;
       return rejectWithValue(respuesta.data.mensaje);
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -72,15 +59,7 @@ export const fetchDetalleMensualidad = createAsyncThunk(
       }
       return rejectWithValue(respuesta.data.mensaje);
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -91,8 +70,14 @@ const mensualidadesSlice = createSlice({
     listaMensualidades: [],
     resumen: {
       deudaTotal: 0,
+      deudaTotalUsd: 0,
       gastado: 0,
-      presupuestoTotal: 0
+      gastadoUsd: 0,
+      recaudado: 0,
+      recaudadoUsd: 0,
+      presupuestoTotal: 0,
+      presupuestoTotalUsd: 0,
+      tasa: 0,
     },
     loading: false,
     error: null
@@ -126,15 +111,20 @@ const mensualidadesSlice = createSlice({
          }
       })
       .addCase(fetchResumenFinanciero.fulfilled, (state, action) => {
-        const deuda = parseFloat(action.payload.deuda_total || 0);
-        const recaudado = parseFloat(action.payload.recaudado_mes || 0);
-        const gastado = parseFloat(action.payload.gastado_mes || 0);
+        const p = action.payload;
+        const recaudadoBs  = parseFloat(p.recaudado_mes_bs  || 0);
+        const recaudadoUsd = parseFloat(p.recaudado_mes_usd || 0);
 
         state.resumen = {
-          deudaTotal: deuda,
-          recaudado: recaudado,
-          gastado: gastado,
-          presupuestoTotal: recaudado 
+          deudaTotal:        parseFloat(p.deuda_total_bs || 0),
+          deudaTotalUsd:     parseFloat(p.deuda_total_usd || 0),
+          gastado:           parseFloat(p.gastado_mes_bs || 0),
+          gastadoUsd:        parseFloat(p.gastado_mes_usd || 0),
+          recaudado:         recaudadoBs,
+          recaudadoUsd,
+          presupuestoTotal:  recaudadoBs,
+          presupuestoTotalUsd: recaudadoUsd,
+          tasa:              parseFloat(p.tasa_actual || 0),
         };
       })
       .addMatcher(
@@ -171,7 +161,10 @@ const mensualidadesSlice = createSlice({
               ? 'No hay conexión a internet o el servidor no responde. Verifica tu señal.' 
               : action.payload;
           } else {
-            state.error = 'Ocurrió un error de conexión o validación.';
+            state.error =
+              action.payload?.mensaje ||
+              action.payload?.message ||
+              'Error al cargar los datos.';
           }
         }
       );

@@ -98,7 +98,7 @@ function MainTabs () {
       bottom: 0,
       elevation: 5, 
     },
-    tabBarLabelStyle: { fontSize: 11, fontWeight: 'bold' },
+    tabBarLabelStyle: { fontSize: 10, fontWeight: 'bold' },
     tabBarActiveTintColor: colores.primario || '#3498db', 
     tabBarInactiveTintColor: colores.textPlaceholder || '#95a5a6', 
     tabBarIcon: ({ focused, color }) => (

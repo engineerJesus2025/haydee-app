@@ -6,6 +6,7 @@ import Icon from 'react-native-vector-icons/Ionicons';
 import ModalGeneral from './ModalGeneral';
 import CustomBoton from './CustomBoton';
 import MenuAcciones from './MenuAcciones';
+import MontoDual from './MontoDual';
 import VisorImagenFullScreen from './VisorImagenFullScreen';
 import { formatearFechaLegible, tiempoRelativo, formatoAyerHoy } from '../utils/dateUtils';
 
@@ -17,6 +18,8 @@ export default function ModalDetalles({
   campos = [],
   mostrarImagen = true,
   esAdmin = false,
+  puedeEditar = null,
+  puedeEliminar = null,
   onAprobar = null,
   onRechazar = null,
   onEditar = null,
@@ -25,6 +28,9 @@ export default function ModalDetalles({
   eliminando = false,
   labelEditar = 'Editar',
   labelEliminar = 'Eliminar',
+  tasa = null,
+  onGenerarRecibo = null,
+  generandoRecibo = false,
 }) {
   const { colores } = useTema();
 
@@ -41,12 +47,29 @@ export default function ModalDetalles({
   const accionesMenu = useMemo(() => {
     if (!datos?.id) return [];
 
-    const items = [];
-    const esGestionable = tieneEstado
+    // Fallback legacy: solo se usa si NI el prop NI datos.puede_* están presentes.
+    // (Todos los consumidores actuales ya reciben los flags del backend.)
+    const legacyGestionable = tieneEstado
       ? (esPendiente || (!esAdmin && esRechazado))
       : true;
 
-    if (onEditar && esGestionable) {
+    const editarPermitido =
+      typeof puedeEditar === 'boolean'
+        ? puedeEditar
+        : (typeof datos?.puede_editar === 'boolean'
+            ? datos.puede_editar
+            : legacyGestionable);
+
+    const eliminarPermitido =
+      typeof puedeEliminar === 'boolean'
+        ? puedeEliminar
+        : (typeof datos?.puede_eliminar === 'boolean'
+            ? datos.puede_eliminar
+            : legacyGestionable);
+
+    const items = [];
+
+    if (onEditar && editarPermitido) {
       items.push({
         label: labelEditar,
         icono: 'create-outline',
@@ -56,7 +79,7 @@ export default function ModalDetalles({
       });
     }
 
-    if (onEliminar && esGestionable) {
+    if (onEliminar && eliminarPermitido) {
       items.push({
         label: labelEliminar,
         icono: 'trash-outline',
@@ -66,20 +89,27 @@ export default function ModalDetalles({
       });
     }
 
-    // descomentar cuando exista generación de recibo:
-    // if (esProcesado) {
-    //   items.push({
-    //     label: 'Generar recibo',
-    //     icono: 'document-text-outline',
-    //     color: '#27ae60',
-    //     onPress: () => { /* TODO: sprint recibos */ },
-    //   });
-    // }
+    if (onGenerarRecibo && esProcesado) {
+      items.push({
+        label: generandoRecibo ? 'Generando…' : 'Generar recibo',
+        icono: 'document-text-outline',
+        color: '#27ae60',
+        onPress: () => onGenerarRecibo(datos),
+        disabled: bloqueado || generandoRecibo,
+      });
+    }
 
     return items;
-  }, [datos?.id, datos?.estado, esAdmin, esPendiente, esRechazado, esProcesado, bloqueado, eliminando, onEditar, onEliminar, labelEditar, labelEliminar,]);
+  }, [
+    datos?.id, datos?.estado, datos?.puede_editar, datos?.puede_eliminar,
+    puedeEditar, puedeEliminar,
+    esAdmin, esPendiente, esRechazado, esProcesado,
+    bloqueado, eliminando,
+    onEditar, onEliminar, onGenerarRecibo, generandoRecibo,
+    labelEditar, labelEliminar,
+  ]);
 
-  // ---- Early return DESPUÉS de todos los hooks (regla de React) ----
+  // ---- Early return DESPUÉS de todos los hooks ----
   if (!datos || Object.keys(datos).length === 0) return null;
 
   const abrirVisor = (uri) => { setImagenActiva(uri); setImagenExpandida(true); };
@@ -150,6 +180,41 @@ export default function ModalDetalles({
         footer={footer}
         esFormulario={false}
       >
+        {datos?.alertaFraude && (
+          <View
+            style={[
+              styles.fraudeBanner,
+              {
+                backgroundColor: datos.alertaFraude.color + '15',
+                borderColor: datos.alertaFraude.color,
+              },
+            ]}
+          >
+            <View style={styles.fraudeHeader}>
+              <View style={styles.fraudeTituloRow}>
+                <Icon name={datos.alertaFraude.icono} size={18} color={datos.alertaFraude.color} />
+                <Text style={[styles.fraudeTitulo, { color: datos.alertaFraude.color }]}>
+                  {datos.alertaFraude.sospechoso
+                    ? `Riesgo ${datos.alertaFraude.nivel} (${datos.alertaFraude.score}/100)`
+                    : 'Comprobante verificado sin alertas'}
+                </Text>
+              </View>
+
+              {datos.alertaFraude.confianzaOcr && (
+                <Text style={[styles.fraudeOcrText, { color: colores.textPlaceholder }]}>
+                  OCR: {datos.alertaFraude.confianzaOcr}%
+                </Text>
+              )}
+            </View>
+
+            {datos.alertaFraude.sospechoso &&
+              datos.alertaFraude.alertas.map((alerta, idx) => (
+                <Text key={idx} style={[styles.fraudeAlertaItem, { color: colores.textTitle }]}>
+                  • {alerta.mensaje}
+                </Text>
+              ))}
+          </View>
+        )}
 
         <View style={[styles.reciboContainer, { backgroundColor: colores.card, borderColor: colores.border }]}>
           {campos.map((campo, index) => {
@@ -190,8 +255,27 @@ export default function ModalDetalles({
                     </Text>
                   </View>
                 ) : isMonto ? (
-                  <Text style={[styles.valor, styles.valorMonto, { color: colores.textTitle }]}>{valorMostrar || '---'}</Text>
-                ) : (
+                    <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
+                      <MontoDual
+                        montoBs={parseFloat(valorMostrar) || 0}
+                        montoUsd={
+                          datos.monto_usd != null
+                            ? parseFloat(datos.monto_usd)
+                            : (datos.tasa_dolar || tasa) > 0
+                            ? (parseFloat(valorMostrar) || 0) / (datos.tasa_dolar || tasa)
+                            : null
+                        }
+                        tasa={tasa}
+                        colorPrincipal={colores.textTitle}
+                        colorSecundario={colores.textPlaceholder}
+                        tamanioPrincipal={20}
+                        tamanioSecundario={12}
+                        disposicion="vertical"
+                        monedaPrincipal="auto"
+                        mostrarTasa={false}
+                      />
+                    </View>
+                  ) : (
                   <Text
                     style={[
                       styles.valor,
@@ -288,4 +372,34 @@ const styles = StyleSheet.create({
   miniaturaContainer: { height: 120, width: '100%', borderRadius: 8, overflow: 'hidden', marginTop: 12, backgroundColor: '#1e1e1e' },
   miniaturaImagen: { width: '100%', height: '100%' },
   overlayMiniatura: { position: 'absolute', bottom: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.6)', padding: 6, borderRadius: 20 },
+  fraudeBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+  },
+  fraudeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  fraudeTituloRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  fraudeTitulo: {
+    fontSize: 13,
+    fontWeight: 'bold',
+  },
+  fraudeOcrText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  fraudeAlertaItem: {
+    fontSize: 12,
+    marginTop: 6,
+    lineHeight: 17,
+  },
 });

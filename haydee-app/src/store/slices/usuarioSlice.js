@@ -7,6 +7,7 @@ import {
 } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import clienteApi from '../../utils/clienteApi';
+import {wrapApiError} from '../../utils/apiError';
 import { criptografiaMovil } from '../../utils/criptografiaMovil';
 
 export const loginUsuario = createAsyncThunk(
@@ -38,16 +39,7 @@ export const loginUsuario = createAsyncThunk(
       }
       return rejectWithValue({ tipo: 'LOGICA', mensaje: json.mensaje });
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );

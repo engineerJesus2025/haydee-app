@@ -6,6 +6,7 @@ import {
   isFulfilled
 } from '@reduxjs/toolkit';
 import clienteApi from '../../utils/clienteApi';
+import {wrapApiError} from '../../utils/apiError';
 
 export const fetchPublicaciones = createAsyncThunk(
   'publicaciones/fetchPublicaciones',
@@ -33,7 +34,9 @@ export const fetchPublicaciones = createAsyncThunk(
           tipo: item.prioridad == 1 ? 'aviso' : (item.prioridad == 2 ? 'evento' : 'noticia'),
           prioridad: item.prioridad,
           autor: item.nombre_usuario,
-          imagen: item.imagen ? `http://192.168.1.39/condominios-haydee/haydee-web/recursos/img/cartelera_virtual/${item.imagen}` : null,
+          imagen: (item.imagen && item.imagen !== 'default.png')
+            ? `${URL_BASE}/recursos/img/cartelera_virtual/${item.imagen}`
+            : null,
           imagen_nombre: item.imagen || null,
         }));
 
@@ -42,15 +45,7 @@ export const fetchPublicaciones = createAsyncThunk(
         return rejectWithValue(json.mensaje);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -75,15 +70,7 @@ export const crearPublicacion = createAsyncThunk(
         return rejectWithValue(json.mensaje);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -102,15 +89,7 @@ export const modificarPublicacion = createAsyncThunk(
       }
       return rejectWithValue(json.mensaje || 'Error al modificar la publicación');
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -134,15 +113,7 @@ export const eliminarPublicacion = createAsyncThunk(
       }
       return rejectWithValue(respuesta.data.mensaje || 'Error al eliminar la publicación');
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));  
     }
   }
 );

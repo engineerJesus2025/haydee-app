@@ -1,4 +1,5 @@
 import 'react-native-gesture-handler';
+import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
@@ -6,8 +7,8 @@ import { Provider } from 'react-redux';
 import { store } from './src/store/store';
 import { injectStore } from './src/utils/clienteApi';
 import GestorArranque from './src/components/GestorArranque';
+import RateLimitBanner from './src/components/RateLimitBanner';
 
-// Inyectamos el store en el cliente HTTP ANTES de que se renderice cualquier pantalla
 injectStore(store);
 
 export default function App() {
@@ -15,7 +16,10 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Provider store={store}>
         <SafeAreaProvider>
-          <GestorArranque />
+          <View style={{ flex: 1 }}>
+            <GestorArranque />
+            <RateLimitBanner topOffset={62} />
+          </View>
         </SafeAreaProvider>
       </Provider>
     </GestureHandlerRootView>

@@ -17,23 +17,27 @@ import BannerPagosPendientes from '../components/BannerPagosPendientes';
 
 import { useTema } from './../hooks/useTema';
 import { usePagos } from '../hooks/usePagos';
+import { usePermisos } from '../hooks/usePermisos';
 
 export default function PagosScreen() {
   const { colores } = useTema();
   const estilosPagos = getEstilosPagos(colores);
 
   const {
-    listaPagos, loading, error, totalDeuda, listaDeudas, esAdmin,
+    listaPagos, loading, error, totalDeuda, listaDeudas, 
     modalPagoVisible, modalEdicionVisible, modalEstadoCuentaVisible,
     cargandoDetalle, pagoSeleccionado, pagoAEditar,
     setModalPagoVisible, setModalEstadoCuentaVisible,
     abrirDetalles, cerrarDetalles, abrirEdicion, cerrarEdicion,
     obtenerPagos, handleAprobar, handleRechazar, handleEliminar,
     mesFiltro, anioFiltro, cambiarFiltroFecha, periodosDisponibles,
-    puedeAprobarPagos, procesandoEstado, eliminando, inicializando,
+    procesandoEstado, eliminando, inicializando, tasa, handleGenerarRecibo, generandoRecibo,
   } = usePagos();
 
+  const { esAdmin, puedeModificarPagos } = usePermisos();
+
   const estaCargando = loading || inicializando;
+  const totalDeudaUsd = tasa > 0 ? totalDeuda / tasa : null;
 
   const renderHeader = () => {
     const tienePagosPendientes = listaPagos.some(p => p.estado.toUpperCase() === 'PENDIENTE');
@@ -42,6 +46,8 @@ export default function PagosScreen() {
       <View style={{ paddingBottom: 5 }}>
         <ResumenFinancieroCard
           monto={totalDeuda}
+          montoUsd={totalDeudaUsd}
+          tasa={tasa}
           titulo={esAdmin ? "Deuda de los Apartamentos" : "Tu Deuda Pendiente"}
           moneda="Bs."
           tipo="deuda"
@@ -102,7 +108,7 @@ export default function PagosScreen() {
             ListHeaderComponent={renderHeader()}
             cargandoInicial={estaCargando && listaPagos.length === 0}
             renderItem={({ item }) => (
-              <PagoCard pago={item} onPressDetalles={abrirDetalles} />
+              <PagoCard pago={item} onPressDetalles={abrirDetalles} tasa={tasa} />
             )}
             mensajeVacio="No hay pagos registrados este mes."
             getItemLayout={elGetItemLayout}
@@ -111,7 +117,7 @@ export default function PagosScreen() {
       </View>
 
       <BotonRegistrar
-        puedeRegistrar={puedeAprobarPagos}
+        puedeRegistrar={puedeModificarPagos}
         modalAbrir={() => setModalPagoVisible(true)}
       />
 
@@ -119,6 +125,7 @@ export default function PagosScreen() {
         visible={modalEstadoCuentaVisible === false && modalEdicionVisible === false && pagoSeleccionado !== null}
         onClose={cerrarDetalles}
         titulo="Detalles del Pago"
+        tasa={tasa}
         datos={pagoSeleccionado}
         campos={[
           { key: 'estado', label: 'Estado' },
@@ -130,12 +137,16 @@ export default function PagosScreen() {
         ]}
         mostrarImagen={true}
         esAdmin={esAdmin}
+        puedeEditar={pagoSeleccionado?.puede_editar ?? null}
+        puedeEliminar={pagoSeleccionado?.puede_eliminar ?? null}
         onAprobar={handleAprobar}
         onRechazar={handleRechazar}
         onEditar={abrirEdicion}
         onEliminar={handleEliminar}
         procesando={procesandoEstado}
         eliminando={eliminando}
+        onGenerarRecibo={handleGenerarRecibo}
+        generandoRecibo={generandoRecibo}
         labelEditar="Editar pago"
         labelEliminar="Anular pago"
       />
@@ -159,8 +170,10 @@ export default function PagosScreen() {
         visible={modalEstadoCuentaVisible}
         onClose={() => setModalEstadoCuentaVisible(false)}
         totalDeuda={totalDeuda}
+        totalDeudaUsd={totalDeudaUsd}
         listaDeudas={listaDeudas}
         moneda="Bs."
+        tasa={tasa}
       />
 
       <CargandoOverlay visible={cargandoDetalle} mensaje="Obteniendo recibo..." />

@@ -31,8 +31,12 @@ export default function MensualidadesScreen () {
     gastado,
     presupuestoTotal,
     recaudado,
-    error
+    tasa,
+    error,
   } = useMensualidades();
+
+  const gastadoUsd = tasa > 0 ? gastado / tasa : null;
+  const recaudadoUsd = tasa > 0 ? recaudado / tasa : null;
 
   const renderHeader = () => (
     <View style={{ marginBottom: 15 }}>
@@ -45,8 +49,11 @@ export default function MensualidadesScreen () {
       ) : (
         <ProgresoPresupuesto
           gastado={gastado}
+          gastadoUsd={gastadoUsd}
           total={recaudado}
-          moneda="Bs"
+          totalUsd={recaudadoUsd}
+          tasa={tasa}
+          moneda="Bs."
           titulo="Gastos del Condominio"
           icono="business-outline"
           cargando={loading}
@@ -98,10 +105,7 @@ export default function MensualidadesScreen () {
             }}
             ListHeaderComponent={renderHeader}
             renderItem={({ item }) => (
-              <MensualidadCard 
-                mensualidad={item} 
-                onPressDetalles={manejarVerDetalles} 
-              />
+              <MensualidadCard mensualidad={item} onPressDetalles={manejarVerDetalles} tasa={tasa} />
             )}
             mensajeVacio="No hay mensualidades registradas."
             getItemLayout={getItemLayoutMensualidades}

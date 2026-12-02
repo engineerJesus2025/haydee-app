@@ -1,11 +1,19 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { criptografiaMovil } from './criptografiaMovil'; 
+import { handshakeService } from '../servicios/handshakeService';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Alert } from 'react-native';
 
-// const URL_BASE = process.env.EXPO_PUBLIC_URL_BASE;
-const URL_BASE = "http://192.168.1.39/condominios-haydee/haydee-web";
+export class SesionExpiradaError extends Error {
+  constructor(mensaje = 'Sesión expirada. Vuelve a iniciar sesión.') {
+    super(mensaje);
+    this.name = 'SesionExpiradaError';
+    this.esSesionExpirada = true;
+  }
+}
+
+const URL_BASE = process.env.EXPO_PUBLIC_URL_BASE;
 
 let reduxStore;
 
@@ -181,9 +189,49 @@ clienteApi.interceptors.response.use(
         console.error("No se pudo descifrar el error del Gateway:", e);
       }
     }
+    // ── RATE LIMIT (429 / 403+rate_limit del backend) ──
+    const esRateLimit =
+      error.response?.status === 429 ||
+      error.response?.data?.tipo === 'rate_limit';
+
+    if (esRateLimit) {
+      console.log('[clienteApi RL match] dispatch activar', { segundos, permanente });
+      const data       = error.response?.data || {};
+      const headerRetry = error.response?.headers?.['retry-after'];
+      const segundos    = Number(data.retry_after) || Number(headerRetry) || 60;
+      const permanente  = data.permanente === true;
+
+      if (reduxStore) {
+        reduxStore.dispatch({
+          type: 'rateLimit/activar',
+          payload: { segundos, permanente },
+        });
+      }
+
+      const errorRL = new Error(
+        data.mensaje || 'Demasiadas peticiones. Intenta nuevamente en un momento.'
+      );
+      errorRL.esRateLimit = true;
+      errorRL.retryAfter  = segundos;
+      errorRL.permanente  = permanente;
+      errorRL.status      = error.response?.status || 429;
+      return Promise.reject(errorRL);
+    }
+
+    const endpointOriginal =
+      originalRequest._datosPlanos?.endpoint ||
+      originalRequest.params?.endpoint;
+    const esEndpointAutenticacion =
+      endpointOriginal === 'login' ||
+      endpointOriginal === 'refrescar' ||
+      endpointOriginal === 'handshake';
 
     // DETECCIÓN Y FLUJO DE REFRESH TOKEN (HTTP 401)
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    if (
+      error.response?.status === 401 &&
+      !originalRequest._retry &&
+      !esEndpointAutenticacion
+    ) {
       originalRequest._retry = true;
       
       const codigoInterno = error.response?.data?.codigo_interno;
@@ -213,9 +261,8 @@ clienteApi.interceptors.response.use(
           originalRequest.headers['Authorization'] = `Bearer ${token}`;
           return clienteApi(originalRequest);
         }).catch(err => {
-          // Si el error viene marcado porque la renovación falló, lo silenciamos.
-          if (err?.esErrorDeRefresh) {
-            return new Promise(() => {}); // Promesa Fantasma
+          if (err?.esErrorDeRefresh || err?.esSesionExpirada) {
+            return Promise.reject(new SesionExpiradaError());
           }
           return Promise.reject(err);
         });
@@ -276,26 +323,22 @@ clienteApi.interceptors.response.use(
 
       } catch (falloRefresh) {
         estaRefrescandoToken = false;
-
-        // Le pegamos una etiqueta al error antes de vaciar la cola
-        falloRefresh.esErrorDeRefresh = true; 
+        falloRefresh.esErrorDeRefresh = true;
         procesarColaToken(falloRefresh, null);
 
         Alert.alert(
           "Sesión Expirada",
           "Tu sesión ha caducado por inactividad prolongada o por seguridad. Por favor, vuelve a ingresar.",
-          [
-            { 
-              text: "Entendido", 
-              onPress: () => {
-                if (reduxStore) reduxStore.dispatch({ type: 'usuario/logout' }); 
-              } 
+          [{
+            text: "Entendido",
+            onPress: () => {
+              if (reduxStore) reduxStore.dispatch({ type: 'usuario/logout' });
             }
-          ],
+          }],
           { cancelable: false }
         );
 
-        return new Promise(() => {}); // Promesa Fantasma Principal
+        return Promise.reject(new SesionExpiradaError());
       }
     }
 
@@ -319,32 +362,42 @@ clienteApi.interceptors.response.use(
         let exitoHandshake = false;
 
         // BUCLE DE REINTENTOS (MÁXIMO 3)
-        while (intentos < 3 && !exitoHandshake) {
-            try {
-                const respuestaHandshake = await axios.get(`${URL_BASE}/api/index.php`, {
-                  params: { endpoint: 'handshake' },
-                  timeout: 5000 // 5 segundos de espera máxima por intento
-                });
+        if (error.response?.status === 403 && !originalRequest._retryHandshake) {
+          originalRequest._retryHandshake = true;
 
-                const dataHandshake = respuestaHandshake.data.cifrado 
-                    ? criptografiaMovil.descifrarPayload(respuestaHandshake.data.payload, respuestaHandshake.data.iv, respuestaHandshake.data.tag)
-                    : respuestaHandshake.data;
+          if (estaRefrescandoHandshake) {
+            return new Promise((resolve, reject) => {
+              colaRefrescadaHandshake.push({ resolve, reject });
+            }).then(() => clienteApi(originalRequest))
+              .catch(err => Promise.reject(err));
+          }
 
-                if (dataHandshake?.estatus) {
-                  criptografiaMovil.setLlavePublica(dataHandshake.public_key);
-                  exitoHandshake = true; // Rompe el bucle
-                } else {
-                  throw new Error("El handshake falló en el servidor.");
-                }
-            } catch (errorIntento) {
-                intentos++;
-                console.warn(`Handshake fallido por red (Intento ${intentos}/3)...`);
-                
-                if (intentos >= 3) throw errorIntento; // Si llega a 3, salta al catch principal
-                
-                // Espera 2 segundos antes de volver a intentar
-                await new Promise(resolve => setTimeout(resolve, 2000));
-            }
+          estaRefrescandoHandshake = true;
+
+          try {
+            console.log('403: Re-sincronizando handshake vía servicio...');
+            await handshakeService.iniciar(true);
+            estaRefrescandoHandshake = false;
+            procesarColaHandshake(null);
+            return clienteApi(originalRequest);
+          } catch (falloHandshake) {
+            estaRefrescandoHandshake = false;
+            procesarColaHandshake(falloHandshake);
+
+            Alert.alert(
+              'Seguridad Comprometida',
+              'Error de integridad en el canal seguro o conexión inestable. Es necesario reingresar al sistema por protección de datos.',
+              [{
+                text: 'Reingresar',
+                onPress: () => {
+                  if (reduxStore) reduxStore.dispatch({ type: 'usuario/logout' });
+                },
+              }],
+              { cancelable: false }
+            );
+
+            return Promise.reject(falloHandshake);
+          }
         }
 
         // Si salimos del bucle con éxito, reanudamos el flujo normal

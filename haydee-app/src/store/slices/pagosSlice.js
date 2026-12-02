@@ -6,6 +6,7 @@ import {
   isFulfilled 
 } from '@reduxjs/toolkit';
 import clienteApi from '../../utils/clienteApi';
+import {wrapApiError} from '../../utils/apiError';
 
 export const fetchPagos = createAsyncThunk(
   'pagos/fetchPagos',
@@ -40,16 +41,7 @@ export const fetchPagos = createAsyncThunk(
         return rejectWithValue(json.mensaje);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -67,15 +59,7 @@ export const fetchEstadoCuenta = createAsyncThunk(
         return rejectWithValue(respuesta.data.mensaje);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -99,15 +83,7 @@ export const registrarPagoServidor = createAsyncThunk(
         return rejectWithValue(json.mensaje || 'Error al registrar el pago');
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -128,15 +104,7 @@ export const modificarPagoServidor = createAsyncThunk(
         return rejectWithValue(json.mensaje || 'Error al modificar el pago');
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -163,15 +131,7 @@ export const actualizarEstadoPagoServidor = createAsyncThunk(
       
       return rejectWithValue(respuesta.data.mensaje);
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -196,15 +156,34 @@ export const eliminarPagoServidor = createAsyncThunk(
 
       return rejectWithValue(respuesta.data.mensaje || 'Error al eliminar el pago');
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
+      return rejectWithValue(wrapApiError(error));
+    }
+  }
+);
 
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+export const generarReciboPagoServidor = createAsyncThunk(
+  'pagos/generarRecibo',
+  async ({ id_pago }, { rejectWithValue }) => {
+    try {
+      const respuesta = await clienteApi.get('', {
+        params: { endpoint: 'pagos', operacion: 'generar_recibo', id_pago },
+        timeout: 20000,
+      });
+
+      if (respuesta.data?.estatus) {
+        return {
+          pdf_base64:     respuesta.data.datos.pdf_base64,
+          nombre_archivo: respuesta.data.datos.nombre_archivo,
+        };
+      }
+
+      return rejectWithValue(
+        wrapApiError({
+          message: respuesta.data?.mensaje || 'El servidor no devolvió el PDF.',
+        })
+      );
+    } catch (error) {
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -288,7 +267,10 @@ const pagosSlice = createSlice({
               ? 'No hay conexión a internet o el servidor no responde. Verifica tu señal.'
               : action.payload;
           } else {
-            state.error = 'Ocurrió un error de conexión o validación.';
+            state.error =
+              action.payload?.mensaje ||
+              action.payload?.message ||
+              'Error al cargar los datos.';
           }
         }
       );

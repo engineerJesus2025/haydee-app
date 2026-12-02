@@ -7,7 +7,14 @@ import { procesarErrorApi } from '../utils/gestorErroresUI';
 export const useMensualidades = () => {
   const dispatch = useDispatch();
   const { listaMensualidades, loading: loadingLista, error } = useSelector(state => state.mensualidades);
-  const { obtenerDatos: obtenerResumen, loading: loadingResumen, gastado, presupuestoTotal, recaudado } = useResumenFinanciero();
+  const {
+    obtenerDatos: obtenerResumen,
+    loading: loadingResumen,
+    gastado, gastadoUsd,
+    recaudado, recaudadoUsd,
+    presupuestoTotal, presupuestoTotalUsd,
+    tasa,
+  } = useResumenFinanciero();
 
   const [modalVisible, setModalVisible] = useState(false);
   const [mensualidadSeleccionada, setMensualidadSeleccionada] = useState(null);
@@ -23,8 +30,7 @@ export const useMensualidades = () => {
   const manejarVerDetalles = async (mensualidad) => {
     try {
       let dataActualizada = mensualidad;
-      
-      // Si aún no hemos descargado la lista de apartamentos para este mes
+
       if (!mensualidad.apartamentos) {
         setCargandoDetalle(true);
         const result = await dispatch(fetchDetalleMensualidad({
@@ -32,11 +38,9 @@ export const useMensualidades = () => {
           mes: mensualidad.mes_raw,
           anio: mensualidad.anio_raw
         })).unwrap();
-        
-        // Inyectamos la data fresca para que el modal reaccione inmediatamente
         dataActualizada = { ...mensualidad, apartamentos: result.apartamentos };
       }
-      
+
       setMensualidadSeleccionada(dataActualizada);
       setModalVisible(true);
     } catch (error) {
@@ -53,8 +57,10 @@ export const useMensualidades = () => {
   return {
     listaMensualidades,
     loading: loadingLista || loadingResumen,
-    gastado,
-    presupuestoTotal,
+    gastado, gastadoUsd,
+    presupuestoTotal, presupuestoTotalUsd,
+    recaudado, recaudadoUsd,
+    tasa,
     error,
     obtenerMensualidades,
     manejarVerDetalles,
@@ -62,6 +68,5 @@ export const useMensualidades = () => {
     setModalVisible,
     mensualidadSeleccionada,
     cargandoDetalle,
-    recaudado
   };
 };

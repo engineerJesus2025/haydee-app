@@ -3,16 +3,18 @@ import { useTema } from './../hooks/useTema'
 import Icon from 'react-native-vector-icons/Ionicons'
 import EscaneoOverlay from './EscaneoOverlay';
 
-export default function MostrarVistaPrevia ({ titulo, imageUri, icono = false, onRemove = null, escaneando = false }) {
+export default function MostrarVistaPrevia ({ titulo = false, imageUri, icono = false, onRemove = null, escaneando = false }) {
   const { colores } = useTema()
   const estilos = getEstilosMostrarVistaPrevia(colores)
 
   return (
     <View style={estilos.imagePreviewContainer}>
-      <View style={estilos.previewHeader}>
-        {icono && (<Icon name={icono.name} size={16} color={icono.color} />)}
-        <Text style={estilos.previewText}>{titulo}</Text>
-      </View>
+      {titulo && (
+        <View style={estilos.previewHeader}>
+          {icono && (<Icon name={icono.name} size={16} color={icono.color} />)}
+          <Text style={estilos.previewText}>{titulo}</Text>
+        </View>
+        )}
       <View style={estilos.imageWrapper}>
         <Image
           source={{ uri: imageUri }}

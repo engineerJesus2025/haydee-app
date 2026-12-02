@@ -31,19 +31,22 @@ export default function GastosScreen () {
     abrirEdicion, cerrarEdicion, handleEliminar,
     abrirNuevoGasto, cerrarNuevoGasto,
     mesFiltro, anioFiltro, cambiarFiltroFecha, periodosDisponibles,
-    inicializando
+    inicializando, tasa
   } = useGastos();
 
+  const totalGastadoMesUsd = tasa > 0 ? totalGastadoMes / tasa : null;
   const estaCargando = loading || inicializando;
 
   const renderHeader = () => (
     <View style={{ paddingBottom: 5 }}>
-      <ResumenFinancieroCard 
-        monto={totalGastadoMes} 
-        titulo="Total Ejecutado este Mes" 
-        moneda="Bs." 
+       <ResumenFinancieroCard
+        monto={totalGastadoMes}
+        montoUsd={totalGastadoMesUsd}
+        tasa={tasa}
+        titulo="Total Ejecutado este Mes"
+        moneda="Bs."
         tipo="gasto"
-        cargando={estaCargando} 
+        cargando={estaCargando}
       />
       
       <Text style={[estilosGastos.title, { marginTop: 15, marginBottom: 10, paddingHorizontal: 0 }]}>
@@ -79,48 +82,39 @@ export default function GastosScreen () {
   return (
     <View style={{ flex: 1, backgroundColor: colores.background }}>
       <HeaderPrincipal />
-
-      {/* La vista ahora no tiene paddingHorizontal para que la lista maneje sus márgenes nativos */}
       <View style={[estilosGastos.mainContentContainer, { flex: 1, paddingHorizontal: 0, paddingBottom: 0 }]}>
-        
         {error && listaGastos.length === 0 ? (
-          <VistaError
-            mensaje={error}
-            onRetry={() => obtenerGastos(true)}
-          />
+          <VistaError mensaje={error} onRetry={() => obtenerGastos(true)} />
         ) : (
           <ListaRefrescable
-            data={estaCargando ? [] : listaGastos} 
+            data={estaCargando ? [] : listaGastos}
             keyExtractor={(item, index) => String(item.id ?? `temp-${index}`)}
-            cargando={estaCargando && listaGastos.length > 0} 
+            cargando={estaCargando && listaGastos.length > 0}
             onRefresh={() => obtenerGastos(true)}
             cargandoInicial={estaCargando && listaGastos.length === 0}
             ListHeaderComponent={renderHeader()}
             renderItem={({ item }) => (
-              <GastoCard gasto={item} onPressDetalles={abrirDetalles} />
+              <GastoCard gasto={item} onPressDetalles={abrirDetalles} tasa={tasa} />
             )}
             mensajeVacio="No hay gastos registrados este mes."
             getItemLayout={elGetItemLayout}
           />
         )}
       </View>
-      
-      <BotonRegistrar 
-        puedeRegistrar={puedeRegistrarGasto}
-        modalAbrir={abrirNuevoGasto}
-      />
-      
+
+      <BotonRegistrar puedeRegistrar={puedeRegistrarGasto} modalAbrir={abrirNuevoGasto} />
+
       <ModalDetalles
         visible={modalEdicionVisible === false && modalDetalleVisible && gastoSeleccionado !== null}
         onClose={cerrarDetalles}
         titulo="Detalle de Gasto"
         datos={gastoSeleccionado}
         campos={[
-          { key: 'tipo_gasto', label: 'Categoría' },
-          { key: 'proveedor', label: 'Proveedor' },
-          { key: 'monto', label: 'Monto Total' },
-          { key: 'fecha', label: 'Fecha de registro', formato: 'fecha_legible' },
-          { key: 'descripcion', label: 'Descripción' }
+          { key: 'tipo_gasto',    label: 'Categoría' },
+          { key: 'proveedor',     label: 'Proveedor' },
+          { key: 'monto',         label: 'Monto Total' },
+          { key: 'fecha',         label: 'Fecha de registro', formato: 'fecha_legible' },
+          { key: 'descripcion',   label: 'Descripción' }
         ]}
         mostrarImagen={true}
         onEditar={abrirEdicion}
@@ -128,14 +122,11 @@ export default function GastosScreen () {
         eliminando={eliminando}
         labelEditar="Editar Gasto"
         labelEliminar="Eliminar Gasto"
+        tasa={tasa}
       />
 
-      <ModalFormularioGasto
-        visible={modalGastoVisible}
-        onClose={cerrarNuevoGasto}
-        modo="crear"
-      />
-
+      {/* Modales de formulario sin cambios */}
+      <ModalFormularioGasto visible={modalGastoVisible} onClose={cerrarNuevoGasto} modo="crear" />
       <ModalFormularioGasto
         key={modalEdicionVisible ? `editar-${gastoAEditar?.id ?? 'nuevo'}` : 'editar-cerrado'}
         visible={modalEdicionVisible}
@@ -144,10 +135,7 @@ export default function GastosScreen () {
         gastoAEditar={gastoAEditar}
       />
 
-      <CargandoOverlay 
-        visible={cargandoDetalle} 
-        mensaje="Obteniendo recibo..." 
-      />
+      <CargandoOverlay visible={cargandoDetalle} mensaje="Obteniendo recibo..." />
     </View>
   );
 }

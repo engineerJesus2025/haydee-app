@@ -3,13 +3,16 @@ import { View, Text, StyleSheet } from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useTema } from '../hooks/useTema';
 import CustomBoton from './CustomBoton';
+import { useSelector } from 'react-redux';
 
 export default function VistaError({ 
   mensaje = 'Ocurrió un error inesperado al conectar con el servidor.', 
   onRetry 
 }) {
+  const rateLimitActivo = useSelector(s => s.rateLimit?.activo === true);
   const { colores } = useTema();
-console.log(mensaje)
+  if (rateLimitActivo) return null;
+
   return (
     <View style={[styles.container, { backgroundColor: colores.background }]}>
       <Icon 

@@ -10,6 +10,8 @@ import ListaRefrescable from '../components/ListaRefrescable';
 import ModalDetallePublicacion from '../components/ModalDetallePublicacion';
 import SkeletonCard from '../components/SkeletonCard';
 import VistaError from '../components/VistaError';
+import TasaDolarChip from '../components/TasaDolarChip';
+import BannerErrorParcial from '../components/BannerErrorParcial';
 
 import { useTema } from '../hooks/useTema';
 import { useInicio } from '../hooks/useInicio';
@@ -22,24 +24,15 @@ export default function InicioScreen({ navigation }) {
   const estilosInicio = getEstilosInicio(colores);
 
   const {
-    deudaTotal, 
-    gastado, 
-    presupuestoTotal, 
-    loadingFinanzas, 
-    listaPublicaciones, 
-    loadingCartelera, 
-    refreshing,
-    cargarDatosInicio,
-    error,
-    obtenerItemLayout,
-    modalDetalleVisible,
-    publicacionSeleccionada,
-    abrirModalDetalle,
-    cerrarModalDetalle,
-    puedeVerGastos,
-    puedeVerMensualidad,
-    recaudado,
-    esAdmin
+    deudaTotal, gastado, presupuestoTotal,
+    loadingFinanzas, listaPublicaciones, loadingCartelera, refreshing,
+    cargarDatosInicio, error,
+    errorParcial, mensajeErrorParcial, reintentar,
+    obtenerItemLayout, modalDetalleVisible, publicacionSeleccionada,
+    abrirModalDetalle, cerrarModalDetalle,
+    puedeVerGastos, puedeVerMensualidad,
+    recaudado, esAdmin,
+    deudaTotalUsd, gastadoUsd, recaudadoUsd, tasa,
   } = useInicio();
 
   const DIMENSIONES_VISTA = useMemo(() => ({
@@ -55,37 +48,58 @@ export default function InicioScreen({ navigation }) {
 
   const renderFinanzasDashboard = () => (
     <View style={{ marginVertical: 4 }}>
-      
-      <ResumenFinancieroCard 
-        monto={deudaTotal} 
-        titulo={esAdmin?"Deuda de Apartamentos":"Tu Deuda Pendiente"}
-        moneda="Bs." 
+      {errorParcial && (
+        <BannerErrorParcial
+          mensaje={mensajeErrorParcial}
+          onRetry={reintentar}
+          reintentando={loadingFinanzas || loadingCartelera}
+        />
+      )}
+      <TasaDolarChip
+        tasa={tasa}
+        onRefresh={() => cargarDatosInicio(true)}
+        refreshing={loadingFinanzas}
+      />
+      <ResumenFinancieroCard
+        monto={deudaTotal}
+        montoUsd={deudaTotalUsd}
+        tasa={tasa}
+        titulo={esAdmin ? 'Deuda de Apartamentos' : 'Tu Deuda Pendiente'}
+        moneda="Bs."
         tipo="deuda"
         onAccion={() => navigation.navigate('Pagos')}
         textoAccion="Pagar"
-        cargando={loadingFinanzas} 
+        cargando={loadingFinanzas}
+        mostrarTasa={false}
       />
 
       {puedeVerGastos && (
-        <ResumenFinancieroCard 
-          monto={gastado} 
-          titulo="Gastos Ejecutados" 
-          moneda="Bs." 
+        <ResumenFinancieroCard
+          monto={gastado}
+          montoUsd={gastadoUsd}
+          tasa={tasa}
+          titulo="Gastos Ejecutados"
+          moneda="Bs."
           tipo="gasto"
           onAccion={() => navigation.navigate('Gastos')}
           textoAccion="Historial"
           cargando={loadingFinanzas}
+          mostrarTasa={false}
         />
       )}
 
       {puedeVerMensualidad && (
-        <ProgresoPresupuesto 
-          gastado={gastado} 
+        <ProgresoPresupuesto
+          gastado={gastado}
+          gastadoUsd={gastadoUsd}
           total={recaudado}
+          totalUsd={recaudadoUsd}
+          tasa={tasa}
           moneda="Bs."
           titulo="Gastos del Condominio"
           icono="business-outline"
           cargando={loadingFinanzas}
+          mostrarTasa={false}
         />
       )}
 

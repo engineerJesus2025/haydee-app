@@ -5,7 +5,7 @@ import usuarioReducer from '../store/slices/usuarioSlice';
 import pagosReducer from '../store/slices/pagosSlice'; 
 import mensualidadesReducer from '../store/slices/mensualidadesSlice'; 
 import gastosReducer from '../store/slices/gastosSlice'; 
-
+import rateLimitReducer from './slices/rateLimitSlice';
 
 export const store = configureStore({
   reducer: {
@@ -14,6 +14,7 @@ export const store = configureStore({
     usuario: usuarioReducer,
     pagos: pagosReducer,
     mensualidades: mensualidadesReducer,
-    gastos: gastosReducer
+    gastos: gastosReducer,
+    rateLimit: rateLimitReducer
   }
 });

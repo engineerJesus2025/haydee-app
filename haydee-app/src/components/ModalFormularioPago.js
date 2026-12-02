@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { View, ScrollView, TouchableOpacity, Text, ActivityIndicator, TextInput  } from 'react-native';
+import { View, ScrollView, TouchableOpacity, Text, TextInput, StyleSheet } from 'react-native';
+import Icon from 'react-native-vector-icons/Ionicons';
 import { useTema } from '../hooks/useTema';
 import { useFormularioPago } from '../hooks/useFormularioPago';
 import useValidaciones from '../hooks/useValidaciones';
@@ -29,8 +30,9 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
     requiereBanco, requiereCuenta,
     esAdmin, tasaDolar, equivalenteDolares, apartamentoSeleccionado,
     cargandoMensualidades, onError, pendienteMensualidadSeleccionada,
-    validarMontoContraDeuda,
-    escanearComprobante, escanerCargando, OCR_HABILITADO,
+    validarMontoContraDeuda, montoRetenidoPorPendientes,
+    escanearComprobante, escanerCargando, OCR_HABILITADO, escaneado,
+    setValue, infoOcr, apartamentosCandidatos, candidatosMensualidad,
   } = useFormularioPago(onClose, { modo, pagoAEditar, visible });
 
   const validaciones = useValidaciones();
@@ -100,69 +102,7 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
       />
       <ErrorFormulario error={errors.estado} />
 
-      {/* 2. APARTAMENTO */}
-      <LabelInput titulo="Apartamento" icono={{ nombre: 'business-outline', color: '#3498db' }} />
-      <Controller
-        control={control}
-        name="apartamento_id"
-        rules={{ required: 'Debes seleccionar un apartamento' }}
-        render={({ field: { onChange, value } }) => {
-          const opcionesApartamentos = apartamentosDisponibles.map(apt => ({
-            label: `Apartamento Nº ${apt.nro_apartamento}`,
-            value: apt.id_apartamento
-          }));
-          return (
-            <SelectorDesplegable
-              opciones={opcionesApartamentos}
-              valorSeleccionado={value}
-              onSelect={onChange}
-              placeholder="Seleccione el apartamento..."
-              icono="home-outline"
-              deshabilitado={esEdicion}
-            />
-          );
-        }}
-      />
-      <ErrorFormulario error={errors.apartamento_id} />
-
-      {/* 3. MENSUALIDAD */}
-      <LabelInput titulo="Mensualidad a pagar" icono={{ nombre: 'calendar-outline', color: '#3498db' }} />
-      <Controller
-        control={control}
-        name="mensualidad_id"
-        rules={{ required: 'Seleccione el mes a pagar' }}
-        render={({ field: { onChange, value } }) => {
-          const opcionesMensualidades = mesesPendientes.map(item => {
-            const idResuelto = item.id_mensualidad || item.id;
-            let etiquetaResuelta = 'Mes no definido';
-            if (item.mes) {
-              const mesString = String(item.mes);
-              if (mesString.includes(' ')) {
-                const [mesNumero, anioNumero] = mesString.split(' ');
-                etiquetaResuelta = formatearMesAnio(mesNumero, anioNumero);
-              } else if (isNaN(mesString)) {
-                etiquetaResuelta = item.mes;
-              }
-            } else if (item.mensualidad) {
-              etiquetaResuelta = item.mensualidad;
-            }
-            return { label: etiquetaResuelta, value: idResuelto };
-          });
-          return (
-            <SelectorDesplegable
-              opciones={opcionesMensualidades}
-              valorSeleccionado={value}
-              onSelect={onChange}
-              placeholder={cargandoMensualidades ? 'Cargando deudas...' : 'Seleccione el mes...'}
-              icono="calendar"
-              deshabilitado={esEdicion || cargandoMensualidades || opcionesMensualidades.length === 0}
-            />
-          );
-        }}
-      />
-      <ErrorFormulario error={errors.mensualidad_id} />
-
-      {/* 4. MÉTODO DE PAGO */}
+      {/* 2. MÉTODO DE PAGO */}
       <LabelInput titulo="Método de Pago" icono={{ nombre: 'options-outline', color: '#3498db' }} />
       <Controller
         control={control}
@@ -193,14 +133,49 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
         )}
       />
 
-      {/* 5. COMPROBANTE (antes que los datos que puede prellenar) */}
+      {/* 3. COMPROBANTE (antes que los datos que puede prellenar) */}
       {requiereBanco && (
         <>
           <LabelInput titulo="Comprobante" icono={{ nombre: 'image-outline', color: '#3498db' }} />
           <ErrorFormulario error={errors.imagen} />
 
-          {/* ── SIN IMAGEN: un único botón full-width ── */}
-          {!comprobanteUri ? (
+          {comprobanteUri ? (
+            <>
+              {/* Vista previa con X (onRemove) — la X reemplaza al botón "Quitar" */}
+              <MostrarVistaPrevia
+                imageUri={comprobanteUri}
+                onRemove={escanerCargando ? null : removeImage}
+                escaneando={escanerCargando}
+              />
+
+              {/* Escanear (2/3) + Cambiar (1/3) */}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 12 }}>
+                <CustomBoton
+                  titulo="Cambiar"
+                  evento={handleImagePick}
+                  icono={{ nombre: 'camera-outline', color: '#fff' }}
+                  estilos={{ backgroundColor: '#3498db', alignSelf: 'stretch' }}
+                  wrapperStyle={{ flex: 1 }}
+                  disabled={isSubmitting || escanerCargando}
+                  fuente={14}
+                />
+                {OCR_HABILITADO && (
+                  <CustomBoton
+                    titulo={
+                      escanerCargando ? 'Leyendo…' : escaneado ? 'Re-escanear' : 'Escanear'
+                    }
+                    evento={() => escanearComprobante(comprobanteUri)}
+                    icono={{ nombre: 'scan-outline', color: '#fff' }}
+                    estilos={{ backgroundColor: '#8e44ad', alignSelf: 'stretch' }}
+                    wrapperStyle={{ flex: 2 }}
+                    loading={escanerCargando}
+                    disabled={escanerCargando || isSubmitting}
+                    fuente={14}
+                  />
+                )}
+              </View>
+            </>
+          ) : (
             <CustomBoton
               titulo="Subir Foto"
               evento={handleImagePick}
@@ -209,58 +184,166 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
               wrapperStyle={{ width: '100%', marginBottom: 15 }}
               disabled={isSubmitting}
             />
-          ) : (
-            /* ── CON IMAGEN: dos botones, sin wrap ── */
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-              <CustomBoton
-                titulo="Cambiar"
-                evento={handleImagePick}
-                icono={{ nombre: 'camera-outline', color: '#fff' }}
-                estilos={{ backgroundColor: '#3498db', alignSelf: 'stretch' }}
-                wrapperStyle={{ flex: 1 }}
-                disabled={isSubmitting || escanerCargando}
-              />
-              {OCR_HABILITADO && (
-                <CustomBoton
-                  titulo={escanerCargando ? 'Leyendo…' : 'Escanear'}
-                  evento={() => escanearComprobante(comprobanteUri)}
-                  icono={{ nombre: 'scan-outline', color: '#fff' }}
-                  estilos={{ backgroundColor: '#8e44ad', alignSelf: 'stretch' }}
-                  wrapperStyle={{ flex: 1 }}
-                  loading={escanerCargando}
-                  disabled={escanerCargando || isSubmitting}
-                />
-              )}
+          )}
+
+          {/* Hint inicial mientras NO se ha escaneado */}
+          {OCR_HABILITADO && comprobanteUri && !escaneado && !escanerCargando && (
+            <View style={styles.ocrHintRow}>
+              <Icon name="bulb-outline" size={16} color="#8e44ad" />
+              <Text style={styles.ocrHintText}>
+                Toca "Escanear" para autocompletar monto, banco, fecha y referencia.
+              </Text>
             </View>
           )}
 
-          {/* Vista previa con X overlay para quitar */}
-          {comprobanteUri && (
-            <MostrarVistaPrevia
-              titulo="Recibo adjunto:"
-              imageUri={comprobanteUri}
-              onRemove={escanerCargando ? null : removeImage}
-              escaneando={escanerCargando}
-            />
-          )}
+          {/* Resultado de confianza OCR + banner de fraude */}
+          {infoOcr && (
+            <View style={styles.ocrResultadoWrapper}>
+              <View style={styles.ocrHintRow}>
+                <Icon name="checkmark-circle-outline" size={16} color="#27ae60" />
+                <Text style={styles.ocrExitoText}>
+                  {infoOcr.confianza
+                    ? `Datos extraídos (Confianza OCR: ${infoOcr.confianza}%). Revísalos antes de enviar.`
+                    : 'Campos rellenados desde el comprobante. Revísalos antes de enviar.'}
+                </Text>
+              </View>
 
-          {/* Hint compacto, sin bloque de color */}
-          {OCR_HABILITADO && comprobanteUri && !escanerCargando && (
-            <View style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              marginTop: -5,
-              marginBottom: 15,
-              paddingHorizontal: 4,
-            }}>
-              <Text style={{ color: '#8e44ad', fontSize: 12, fontWeight: '500', flex: 1 }}>
-                💡 Toca "Escanear" para autocompletar monto, banco y referencia.
-              </Text>
+              {infoOcr.tieneAlerta && (
+                <View
+                  style={[
+                    styles.alertaFraudeBox,
+                    { backgroundColor: infoOcr.colorRiesgo + '15', borderColor: infoOcr.colorRiesgo },
+                  ]}
+                >
+                  <View style={styles.alertaFraudeHeader}>
+                    <Icon name="warning-outline" size={17} color={infoOcr.colorRiesgo} />
+                    <Text style={[styles.alertaFraudeTitulo, { color: infoOcr.colorRiesgo }]}>
+                      Alerta de Validación · Riesgo {infoOcr.nivel} ({infoOcr.score}/100)
+                    </Text>
+                  </View>
+                  {infoOcr.alertas.map((alerta, idx) => (
+                    <Text key={idx} style={[styles.alertaFraudeItem, { color: colores.text }]}>
+                      • {alerta.mensaje}
+                    </Text>
+                  ))}
+                </View>
+              )}
             </View>
           )}
         </>
       )}
+
+      {/* 4. APARTAMENTO */}
+      <LabelInput titulo="Apartamento" icono={{ nombre: 'business-outline', color: '#3498db' }} />
+      <Controller
+        control={control}
+        name="apartamento_id"
+        rules={{ required: 'Debes seleccionar un apartamento' }}
+        render={({ field: { onChange, value } }) => {
+          const opcionesApartamentos = apartamentosDisponibles.map(apt => ({
+            label: `Apartamento Nº ${apt.nro_apartamento}`,
+            value: apt.id_apartamento
+          }));
+          return (
+            <>
+              <SelectorDesplegable
+                opciones={opcionesApartamentos}
+                valorSeleccionado={value}
+                onSelect={onChange}
+                placeholder="Seleccione el apartamento..."
+                icono="home-outline"
+                deshabilitado={esEdicion}
+              />
+              {apartamentosCandidatos.length > 1 && (
+                <View style={styles.chipsContainer}>
+                  <Text style={[styles.chipsLabel, { color: colores.textPlaceholder }]}>
+                    Coincidencias detectadas:
+                  </Text>
+                  {apartamentosCandidatos.map((cand) => {
+                    const aptObj = apartamentosDisponibles.find(a => String(a.id_apartamento) === String(cand.id_apartamento));
+                    if (!aptObj) return null;
+                    return (
+                      <TouchableOpacity
+                        key={cand.id_apartamento}
+                        onPress={() => setValue('apartamento_id', aptObj.id_apartamento, { shouldValidate: true })}
+                        style={[
+                          styles.chipBoton,
+                          { borderColor: colores.primario || '#3498db', backgroundColor: (colores.primario || '#3498db') + '15' },
+                        ]}
+                      >
+                        <Text style={[styles.chipTexto, { color: colores.primario || '#3498db' }]}>
+                          Apto. Nº {aptObj.nro_apartamento}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </>
+          );
+        }}
+      />
+      <ErrorFormulario error={errors.apartamento_id} />
+
+      {/* 5. MENSUALIDAD */}
+      <LabelInput titulo="Mensualidad a pagar" icono={{ nombre: 'calendar-outline', color: '#3498db' }} />
+      <Controller
+        control={control}
+        name="mensualidad_id"
+        rules={{ required: 'Seleccione el mes a pagar' }}
+        render={({ field: { onChange, value } }) => {
+          const opcionesMensualidades = mesesPendientes.map(item => {
+            const idResuelto = item.id_mensualidad || item.id;
+            let etiquetaResuelta = 'Mes no definido';
+            if (item.mes) {
+              const mesString = String(item.mes);
+              if (mesString.includes(' ')) {
+                const [mesNumero, anioNumero] = mesString.split(' ');
+                etiquetaResuelta = formatearMesAnio(mesNumero, anioNumero);
+              } else if (isNaN(mesString)) {
+                etiquetaResuelta = item.mes;
+              }
+            } else if (item.mensualidad) {
+              etiquetaResuelta = item.mensualidad;
+            }
+            return { label: etiquetaResuelta, value: idResuelto };
+          });
+          return (
+            <>
+              <SelectorDesplegable
+                opciones={opcionesMensualidades}
+                valorSeleccionado={value}
+                onSelect={onChange}
+                placeholder={cargandoMensualidades ? 'Cargando deudas...' : 'Seleccione el mes...'}
+                icono="calendar"
+                deshabilitado={esEdicion || cargandoMensualidades || opcionesMensualidades.length === 0}
+              />
+              {candidatosMensualidad.length > 1 && (
+                <View style={styles.chipsContainer}>
+                  <Text style={[styles.chipsLabel, { color: colores.textPlaceholder }]}>
+                    Cuotas compatibles con el monto:
+                  </Text>
+                  {candidatosMensualidad.map((cand) => (
+                    <TouchableOpacity
+                      key={cand.id_mensualidad}
+                      onPress={() => setValue('mensualidad_id', cand.id_mensualidad, { shouldValidate: true })}
+                      style={[
+                        styles.chipBoton,
+                        { borderColor: colores.primario || '#3498db', backgroundColor: (colores.primario || '#3498db') + '15' },
+                      ]}
+                    >
+                      <Text style={[styles.chipTexto, { color: colores.primario || '#3498db' }]}>
+                        {formatearMesAnio(cand.mes, cand.anio)} ({Number(cand.saldo_bs_actual).toFixed(2)} Bs)
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+            </>
+          );
+        }}
+      />
+      <ErrorFormulario error={errors.mensualidad_id} />
 
       {/* 6. TASA Y EQUIVALENTE */}
       <TasaDolarCard
@@ -285,7 +368,38 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
         inputRef={montoRef}
       />
 
-      {/* 8. SECCIÓN BANCARIA (banco → cuenta → referencia) */}
+      {!esEdicion && montoRetenidoPorPendientes > 0.01 && (
+        <View style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          marginTop: -8,
+          marginBottom: 12,
+          paddingHorizontal: 4,
+        }}>
+          <Text style={{ color: '#e67e22', fontSize: 12, fontWeight: '500', flex: 1 }}>
+            ℹ️ Ya tienes {montoRetenidoPorPendientes.toFixed(2)} Bs en pagos pendientes de aprobación. 
+            El máximo disponible se redujo en ese monto.
+          </Text>
+        </View>
+      )}
+
+      {/* 8. FECHA */}
+      <CampoFormulario
+        tituloLabel="Fecha del Comprobante"
+        iconoLabel={{ nombre: 'calendar-outline', color: '#3498db' }}
+        control={control}
+        name="fecha_pago"
+        rules={{
+          required: 'La fecha es obligatoria',
+          pattern: { value: /^\d{4}-\d{2}-\d{2}$/, message: 'Formato requerido: AAAA-MM-DD' },
+        }}
+        iconoInput={{ nombre: 'calendar', color: '#95a5a6' }}
+        error={errors.fecha_pago}
+        placeholder="AAAA-MM-DD"
+      />
+
+      {/* 9. SECCIÓN BANCARIA (banco → cuenta → referencia) */}
       {requiereBanco && (
         <>
           <LabelInput titulo="Banco de Origen" icono={{ nombre: 'business-outline', color: '#3498db' }} />
@@ -404,3 +518,72 @@ export default function ModalFormularioPago({ visible, onClose, modo = 'crear', 
     </ModalGeneral>
   );
 }
+
+const styles = StyleSheet.create({
+  ocrHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -4,
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  ocrHintText: {
+    color: '#8e44ad',
+    fontSize: 12,
+    fontWeight: '500',
+    flex: 1,
+  },
+  ocrExitoText: {
+    color: '#27ae60',
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+  },
+  ocrResultadoWrapper: {
+    marginBottom: 12,
+  },
+  alertaFraudeBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 2,
+  },
+  alertaFraudeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  alertaFraudeTitulo: {
+    fontWeight: 'bold',
+    fontSize: 13,
+    flex: 1,
+  },
+  alertaFraudeItem: {
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  chipsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: -8,
+    marginBottom: 12,
+  },
+  chipsLabel: {
+    width: '100%',
+    fontSize: 12,
+  },
+  chipBoton: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  chipTexto: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+});

@@ -61,6 +61,7 @@ export default function InputFormulario ({ control, name, rules, icono, estilos,
                 <Pressable
                   onPress={toggleOcultarPassword} 
                   style={estilosInputFormulario.eyeButton}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
                   <Icon 
                     name={ocultarPassword ? 'eye-off-outline' : 'eye-outline'} 
@@ -101,9 +102,13 @@ const getEstilosInputFormulario = (colores, noDark = false) => StyleSheet.create
   },
   eyeButton: {
     position: 'absolute',
-    right: 15,
-    zIndex: 1,
-    padding: 6
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 55,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
   },
   input: {
     borderWidth: 1,

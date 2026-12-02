@@ -6,6 +6,7 @@ import {
   isFulfilled 
 } from '@reduxjs/toolkit';
 import clienteApi from '../../utils/clienteApi';
+import {wrapApiError} from '../../utils/apiError';
 
 // Thunk para consultar la lista general
 export const fetchGastos = createAsyncThunk(
@@ -29,15 +30,7 @@ export const fetchGastos = createAsyncThunk(
         return rejectWithValue(json.mensaje);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -54,15 +47,7 @@ export const fetchCatalogosGastos = createAsyncThunk(
       }
       return rejectWithValue(respuesta.data.mensaje);
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -88,15 +73,7 @@ export const crearGasto = createAsyncThunk(
         return rejectWithValue(errorMsg);
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR', 
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null 
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -116,15 +93,7 @@ export const modificarGasto = createAsyncThunk(
         return rejectWithValue(json.mensaje || 'Error al modificar el gasto');
       }
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -148,15 +117,7 @@ export const eliminarGasto = createAsyncThunk(
       }
       return rejectWithValue(respuesta.data.mensaje || 'Error al eliminar el gasto');
     } catch (error) {
-      const esErrorDeRed = !error.response && error.request;
-
-      const errorPlano = {
-        tipo: esErrorDeRed ? 'RED' : 'API_ERROR',
-        mensaje: error.response?.data?.mensaje || error.message || 'Error de conexión con el servidor.',
-        status: error.response?.status || 500,
-        errores: error.response?.data?.errores || null
-      };
-      return rejectWithValue(errorPlano);
+      return rejectWithValue(wrapApiError(error));
     }
   }
 );
@@ -182,13 +143,18 @@ const gastosSlice = createSlice({
         state.listaGastos = action.payload.map(item => ({
           id: item.id_gasto,
           fecha: item.ultima_fecha ? item.ultima_fecha.split(' ')[0] : 'Sin fecha',
-          monto: parseFloat(item.monto_total || 0).toFixed(2), // Formato de moneda
-          tipo: item.clasificacion || 'Variable', // Fijo o Variable
-          tipo_gasto: item.tipo || 'General',     // Categoría
+          ultima_fecha: item.ultima_fecha,
+          monto: parseFloat(item.monto_total || 0).toFixed(2),
+          monto_total: parseFloat(item.monto_total || 0).toFixed(2),
+          montoCrudo: item.monto_total,
+          clasificacion: item.clasificacion || 'VARIABLE',
+          concepto: item.concepto || null,
+          tipo: item.tipo || null,
+          tipo_gasto: item.tipo || 'General',      
           proveedor: item.proveedor || 'No especificado',
           descripcion: item.descripcion_gasto,
-          // Nota: La consulta general no trae la imagen, se pediría al abrir el detalle
-          comprobante: null 
+          tasa_dolar: item.tasa_dolar,
+          comprobante: null
         }));
 
         state.totalGastadoMes = recalcularTotal(state.listaGastos);

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Condominios Haydee",
     "slug": "evaluacion-electiva-3",
-    "version": "2.0.8",
+    "version": "2.1.0",
     "orientation": "default",
     "icon": "./assets/icono-app-condominios-haydee.png",
     "userInterfaceStyle": "automatic",
@@ -23,7 +23,7 @@
       "edgeToEdgeEnabled": true,
       "package": "com.yhesus.evaluacionelectiva3",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 10,
+      "versionCode": 14,
       "permissions": [
         "CAMERA",
         "READ_EXTERNAL_STORAGE",
@@ -40,7 +40,8 @@
     },
     "plugins": [
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      "@react-native-community/datetimepicker"
     ],
     "owner": "yhesus"
   }

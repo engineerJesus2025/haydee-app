@@ -12,13 +12,22 @@ import { marcarPushRegistrado } from '../store/slices/usuarioSlice';
 
 export const useInicio = () => {
   const dispatch = useDispatch();
-
-  const { deudaTotal, gastado, presupuestoTotal, loading: loadingFinanzas, error, obtenerDatos: obtenerFinanzas, recaudado } = useResumenFinanciero();
+  const {
+    deudaTotal, gastadoUsd, deudaTotalUsd, gastado, presupuestoTotal,
+    loading: loadingFinanzas, error: errorFinanzas,
+    obtenerDatos: obtenerFinanzas,
+    recaudado, recaudadoUsd, presupuestoTotalUsd, tasa,
+  } = useResumenFinanciero();
   const { eventos } = useEventos();
   const { puedeVerGastos, puedeVerMensualidad, puedeVerCartelera, esAdmin } = usePermisos();
   
-  const { listaPublicaciones, loading: loadingCartelera, hayMas } = useSelector(state => state.publicaciones);
-  const { totalDeuda: deudaPropietario, loading: loadingDeudaPersonal } = useSelector(state => state.pagos);
+  const {
+      listaPublicaciones, loading: loadingCartelera, hayMas, error: errorCartelera,
+    } = useSelector(state => state.publicaciones);
+
+    const {
+      totalDeuda: deudaPropietario, loading: loadingDeudaPersonal, error: errorDeuda,
+    } = useSelector(state => state.pagos);
 
   const { user, pushRegistrado } = useSelector(state => state.usuario);
 
@@ -26,27 +35,35 @@ export const useInicio = () => {
 
   const [modalDetalleVisible, setModalDetalleVisible] = useState(false);
   const [publicacionSeleccionada, setPublicacionSeleccionada] = useState(null);
+  const verGlobal = esAdmin || puedeVerMensualidad;
 
   const cargarDatosInicio = useCallback(async (forzar = false) => {
     if (forzar) setRefreshing(true);
-    
-    // Todos pueden ver publicaciones
-    if (puedeVerCartelera){
-      dispatch(fetchPublicaciones({ pagina: 1, recargar: true }));
+
+    const tareas = [];
+
+    if (puedeVerCartelera) {
+      tareas.push(
+        dispatch(fetchPublicaciones({ pagina: 1, recargar: true }))
+      );
     }
-    
+
     if (esAdmin || puedeVerMensualidad) {
-      obtenerFinanzas(forzar); // El admin pide las finanzas globales
+      tareas.push(obtenerFinanzas(forzar));
     } else {
-      dispatch(fetchEstadoCuenta()); // El propietario pide su deuda personal
+      tareas.push(dispatch(fetchEstadoCuenta()));
     }
-    
+
+    await Promise.allSettled(tareas);
+
     if (forzar) setRefreshing(false);
-  }, [dispatch, obtenerFinanzas, puedeVerGastos, puedeVerMensualidad]);
+  }, [dispatch, obtenerFinanzas, esAdmin, puedeVerCartelera, puedeVerMensualidad]);
 
   useEffect(() => {
+    if (!user) return;
     cargarDatosInicio();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id_usuario, esAdmin, puedeVerCartelera, puedeVerMensualidad]);
 
   useEffect(() => {
     if (user && user.id_usuario && !pushRegistrado) {
@@ -90,15 +107,52 @@ export const useInicio = () => {
     };
   }, [eventos]);
 
+  // Estado de errores por fuente
+  const usaFinanzasGlobales = esAdmin || puedeVerMensualidad;
+  const usaDeudaPersonal    = !usaFinanzasGlobales;
+
+  const fuentes = [
+    { key: 'finanzas',  activa: usaFinanzasGlobales, tieneError: !!errorFinanzas  },
+    { key: 'deuda',     activa: usaDeudaPersonal,    tieneError: !!errorDeuda     },
+    { key: 'cartelera', activa: puedeVerCartelera,   tieneError: !!errorCartelera },
+  ].filter(f => f.activa);
+
+  const fuentesConError = fuentes.filter(f => f.tieneError);
+  const hayErrorTotal   = fuentes.length > 0 && fuentesConError.length === fuentes.length;
+  const hayErrorParcial = fuentesConError.length > 0 && !hayErrorTotal;
+
+  // Mensaje más útil: prioriza el error de la fuente que el usuario está viendo primero
+  const mensajeErrorCrudo =
+    errorFinanzas || errorDeuda || errorCartelera || null;
+
+  const mensajeErrorTotal = hayErrorTotal
+    ? (mensajeErrorCrudo || 'No se pudieron cargar los datos. Verifica tu conexión.')
+    : null;
+
+  const mensajeErrorParcial = hayErrorParcial
+    ? (mensajeErrorCrudo || 'Algunas tarjetas no cargaron.')
+    : null;
+
+  const reintentar = useCallback(() => cargarDatosInicio(true), [cargarDatosInicio]);
+
   return {
-    deudaTotal: (esAdmin || puedeVerMensualidad) ? deudaTotal : deudaPropietario, 
-    gastado, 
-    presupuestoTotal, 
+    deudaTotal: verGlobal ? deudaTotal : deudaPropietario,
+    deudaTotalUsd: verGlobal ? deudaTotalUsd : null,
+    gastado,
+    gastadoUsd,
+    recaudado,
+    recaudadoUsd,
+    presupuestoTotal,
+    presupuestoTotalUsd,
+    tasa,
     loadingFinanzas: loadingFinanzas || loadingDeudaPersonal,
-    error,
+    error: mensajeErrorTotal,
+    errorParcial: hayErrorParcial,
+    mensajeErrorParcial,
+    reintentar,
     eventos,
-    listaPublicaciones, 
-    loadingCartelera, 
+    listaPublicaciones,
+    loadingCartelera,
     refreshing,
     cargarDatosInicio,
     obtenerItemLayout,
@@ -108,7 +162,6 @@ export const useInicio = () => {
     cerrarModalDetalle,
     puedeVerGastos,
     puedeVerMensualidad,
-    recaudado,
-    esAdmin
+    esAdmin,
   };
 };

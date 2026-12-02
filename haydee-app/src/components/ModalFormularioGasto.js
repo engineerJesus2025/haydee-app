@@ -1,5 +1,7 @@
-import React, { useRef } from 'react';
-import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Platform } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import Icon from 'react-native-vector-icons/Ionicons';
 import { useTema } from '../hooks/useTema';
 import { useFormularioGasto } from '../hooks/useFormularioGasto';
 import useValidaciones from '../hooks/useValidaciones';
@@ -17,25 +19,28 @@ import TasaDolarCard from './TasaDolarCard';
 export default function ModalFormularioGasto({ visible, onClose, modo = 'crear', gastoAEditar = null }) {
   const { colores } = useTema();
   const esEdicion = modo === 'editar';
+  const [mostrarDatePicker, setMostrarDatePicker] = useState(false);
 
   const montoRef = useRef(null);
   const descripcionRef = useRef(null);
   const referenciaRef = useRef(null);
 
   const {
-    control, errors, comprobanteUri, isSubmitting, canSubmit,
+    control, errors, comprobanteUri, isSubmitting,
     handleSubmit, handleImagePick, removeImage, onSubmit, handleCancel,
     catalogos, requiereBanco, onError,
     opcionesTiposGasto,
     opcionesConceptos,
     opcionesProveedores,
-    opcionesCuentas,
     handleTipoGastoChange,
     escanearComprobante,
     escanerCargando,
     OCR_HABILITADO,
     tasaDolar,
     equivalenteDolares,
+    escaneado,
+    infoOcr,
+    validarFechaGasto,
   } = useFormularioGasto(onClose, { modo, gastoAEditar, visible });
 
   const validaciones = useValidaciones();
@@ -77,7 +82,7 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
         name="clasificacion"
         rules={validaciones.requeridoSimple('Selecciona un tipo de gasto')}
         render={({ field: { onChange, value } }) => (
-          <View style={{ flexDirection: 'row', marginBottom: 15, gap: 10 }}>
+          <View style={styles.clasificacionRow}>
             {['FIJO', 'VARIABLE'].map((opcion) => {
               const isSelected = value === opcion;
               return (
@@ -85,16 +90,20 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
                   key={opcion}
                   activeOpacity={0.7}
                   onPress={() => onChange(opcion)}
-                  style={{
-                    flex: 1, paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, alignItems: 'center',
-                    borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
-                    backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
-                  }}
+                  style={[
+                    styles.clasificacionBtn,
+                    {
+                      borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
+                      backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
+                    },
+                  ]}
                 >
-                  <Text style={{
-                    color: isSelected ? (colores.primario || '#3498db') : colores.textPlaceholder,
-                    fontWeight: isSelected ? 'bold' : '500',
-                  }}>
+                  <Text
+                    style={{
+                      color: isSelected ? (colores.primario || '#3498db') : colores.textPlaceholder,
+                      fontWeight: isSelected ? 'bold' : '500',
+                    }}
+                  >
                     {opcion.charAt(0).toUpperCase() + opcion.toLowerCase().slice(1)}
                   </Text>
                 </TouchableOpacity>
@@ -171,7 +180,7 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
         name="metodo_pago"
         rules={validaciones.requeridoSimple('Selecciona un metodo de pago')}
         render={({ field: { onChange, value } }) => (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 15 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
             {['EFECTIVO', 'PAGO MOVIL', 'TRANSFERENCIA'].map((opcion) => {
               const isSelected = value === opcion;
               return (
@@ -179,11 +188,13 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
                   key={opcion}
                   activeOpacity={0.7}
                   onPress={() => onChange(opcion)}
-                  style={{
-                    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, borderWidth: 1.5, marginRight: 8,
-                    borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
-                    backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
-                  }}
+                  style={[
+                    styles.pillOpcion,
+                    {
+                      borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
+                      backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
+                    },
+                  ]}
                 >
                   <Text style={{ color: isSelected ? colores.primario : colores.textPlaceholder, fontWeight: isSelected ? 'bold' : '500' }}>
                     {opcion.charAt(0).toUpperCase() + opcion.toLowerCase().slice(1)}
@@ -201,7 +212,41 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
           <LabelInput titulo="Comprobante Bancario" icono={{ nombre: 'image-outline', color: '#3498db' }} />
           <ErrorFormulario error={errors.imagen} />
 
-          {!comprobanteUri ? (
+          {comprobanteUri ? (
+            <>
+              <MostrarVistaPrevia
+                imageUri={comprobanteUri}
+                onRemove={escanerCargando ? null : removeImage}
+                escaneando={escanerCargando}
+              />
+
+              <View style={styles.accionesImagenRow}>
+                <CustomBoton
+                  titulo="Cambiar"
+                  evento={handleImagePick}
+                  icono={{ nombre: 'camera-outline', color: '#fff' }}
+                  estilos={{ backgroundColor: '#3498db', alignSelf: 'stretch' }}
+                  wrapperStyle={{ flex: 1 }}
+                  disabled={isSubmitting || escanerCargando}
+                  fuente={14}
+                />
+                {OCR_HABILITADO && (
+                  <CustomBoton
+                    titulo={
+                      escanerCargando ? 'Leyendo…' : escaneado ? 'Re-escanear' : 'Escanear'
+                    }
+                    evento={() => escanearComprobante(comprobanteUri)}
+                    icono={{ nombre: 'scan-outline', color: '#fff' }}
+                    estilos={{ backgroundColor: '#8e44ad', alignSelf: 'stretch' }}
+                    wrapperStyle={{ flex: 2 }}
+                    loading={escanerCargando}
+                    disabled={escanerCargando || isSubmitting}
+                    fuente={14}
+                  />
+                )}
+              </View>
+            </>
+          ) : (
             <CustomBoton
               titulo="Subir Captura"
               evento={handleImagePick}
@@ -210,51 +255,50 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
               wrapperStyle={{ width: '100%', marginBottom: 15 }}
               disabled={isSubmitting}
             />
-          ) : (
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-              <CustomBoton
-                titulo="Cambiar"
-                evento={handleImagePick}
-                icono={{ nombre: 'camera-outline', color: '#fff' }}
-                estilos={{ backgroundColor: '#3498db', alignSelf: 'stretch' }}
-                wrapperStyle={{ flex: 1 }}
-                disabled={isSubmitting || escanerCargando}
-              />
-              {OCR_HABILITADO && (
-                <CustomBoton
-                  titulo={escanerCargando ? 'Leyendo…' : 'Escanear'}
-                  evento={() => escanearComprobante(comprobanteUri)}
-                  icono={{ nombre: 'scan-outline', color: '#fff' }}
-                  estilos={{ backgroundColor: '#8e44ad', alignSelf: 'stretch' }}
-                  wrapperStyle={{ flex: 1 }}
-                  loading={escanerCargando}
-                  disabled={escanerCargando || isSubmitting}
-                />
-              )}
+          )}
+
+          {/* Hint inicial mientras NO se ha escaneado */}
+          {OCR_HABILITADO && comprobanteUri && !escaneado && !escanerCargando && (
+            <View style={styles.ocrHintRow}>
+              <Icon name="bulb-outline" size={16} color="#8e44ad" />
+              <Text style={styles.ocrHintText}>
+                Toca "Escanear" para autocompletar monto, cuenta, fecha y referencia.
+              </Text>
             </View>
           )}
 
-          {comprobanteUri && (
-            <MostrarVistaPrevia
-              titulo="Recibo adjunto:"
-              imageUri={comprobanteUri}
-              onRemove={escanerCargando ? null : removeImage}
-              escaneando={escanerCargando}
-            />
-          )}
+          {/* Resultado de confianza OCR + banner de fraude */}
+          {infoOcr && (
+            <View style={styles.ocrResultadoWrapper}>
+              <View style={styles.ocrHintRow}>
+                <Icon name="checkmark-circle-outline" size={16} color="#27ae60" />
+                <Text style={styles.ocrExitoText}>
+                  {infoOcr.confianza
+                    ? `Datos extraídos (Confianza OCR: ${infoOcr.confianza}%). Revísalos antes de enviar.`
+                    : 'Campos rellenados desde el comprobante. Revísalos antes de enviar.'}
+                </Text>
+              </View>
 
-          {OCR_HABILITADO && comprobanteUri && !escanerCargando && (
-            <View style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              marginTop: -5,
-              marginBottom: 15,
-              paddingHorizontal: 4,
-            }}>
-              <Text style={{ color: '#8e44ad', fontSize: 12, fontWeight: '500', flex: 1 }}>
-                💡 Toca "Escanear" para autocompletar monto, cuenta y referencia.
-              </Text>
+              {infoOcr.tieneAlerta && (
+                <View
+                  style={[
+                    styles.alertaFraudeBox,
+                    { backgroundColor: infoOcr.colorRiesgo + '15', borderColor: infoOcr.colorRiesgo },
+                  ]}
+                >
+                  <View style={styles.alertaFraudeHeader}>
+                    <Icon name="warning-outline" size={17} color={infoOcr.colorRiesgo} />
+                    <Text style={[styles.alertaFraudeTitulo, { color: infoOcr.colorRiesgo }]}>
+                      Alerta de Validación · Riesgo {infoOcr.nivel} ({infoOcr.score}/100)
+                    </Text>
+                  </View>
+                  {infoOcr.alertas.map((alerta, idx) => (
+                    <Text key={idx} style={[styles.alertaFraudeItem, { color: colores.text }]}>
+                      • {alerta.mensaje}
+                    </Text>
+                  ))}
+                </View>
+              )}
             </View>
           )}
         </>
@@ -281,6 +325,71 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
         inputRef={montoRef}
       />
 
+      {/* FECHA DEL COMPROBANTE / GASTO */}
+      <LabelInput titulo="Fecha del Gasto / Comprobante" icono={{ nombre: 'calendar-outline', color: '#3498db' }} />
+      <Controller
+        control={control}
+        name="fecha_detalle"
+        rules={{
+          required: 'La fecha es obligatoria',
+          validate: validarFechaGasto,
+        }}
+        render={({ field: { onChange, value } }) => {
+          const fechaActualDate = (() => {
+            if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+              const [y, m, d] = value.split('-').map(Number);
+              return new Date(y, m - 1, d);
+            }
+            return new Date();
+          })();
+
+          const handleCambioFecha = (event, selectedDate) => {
+            if (Platform.OS === 'android') {
+              setMostrarDatePicker(false);
+            }
+            if (event.type === 'set' && selectedDate) {
+              const yyyy = selectedDate.getFullYear();
+              const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
+              const dd = String(selectedDate.getDate()).padStart(2, '0');
+              onChange(`${yyyy}-${mm}-${dd}`);
+            }
+          };
+
+          return (
+            <>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setMostrarDatePicker(true)}
+                style={[
+                  styles.datePickerBoton,
+                  {
+                    backgroundColor: colores.inputBackground || colores.card,
+                    borderColor: errors.fecha_detalle ? '#e74c3c' : colores.border,
+                  },
+                ]}
+              >
+                <Icon name="calendar" size={18} color="#95a5a6" />
+                <Text style={[styles.datePickerTexto, { color: value ? colores.text : colores.textPlaceholder }]}>
+                  {value || 'Seleccionar fecha'}
+                </Text>
+                <Icon name="chevron-down-outline" size={18} color={colores.textPlaceholder} />
+              </TouchableOpacity>
+
+              {mostrarDatePicker && (
+                <DateTimePicker
+                  value={fechaActualDate}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  maximumDate={new Date()}
+                  onChange={handleCambioFecha}
+                />
+              )}
+            </>
+          );
+        }}
+      />
+      <ErrorFormulario error={errors.fecha_detalle} />
+
       {/* CUENTA y REFERENCIA */}
       {requiereBanco && (
         <>
@@ -290,19 +399,21 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
             name="cuenta_id"
             rules={validaciones.requeridoSimple('Selecciona una cuenta')}
             render={({ field }) => (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 15 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
                 {(catalogos.cuentas || []).map((cta) => {
-                  const isSelected = field.value === cta.id_cuenta;
+                  const isSelected = String(field.value) === String(cta.id_cuenta);
                   return (
                     <TouchableOpacity
                       key={cta.id_cuenta}
                       activeOpacity={0.7}
-                      onPress={() => field.onChange(cta.id_cuenta)}
-                      style={{
-                        paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, borderWidth: 1.5, marginRight: 8,
-                        borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
-                        backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
-                      }}
+                      onPress={() => field.onChange(String(cta.id_cuenta))}
+                      style={[
+                        styles.pillOpcion,
+                        {
+                          borderColor: isSelected ? (colores.primario || '#3498db') : colores.border,
+                          backgroundColor: isSelected ? (colores.primario + '15' || '#eaf4fc') : colores.card,
+                        },
+                      ]}
                     >
                       <Text style={{ color: isSelected ? colores.primario : colores.textPlaceholder, fontWeight: isSelected ? 'bold' : '500' }}>
                         {cta.nombre_banco} · {cta.numero_cuenta}
@@ -346,3 +457,93 @@ export default function ModalFormularioGasto({ visible, onClose, modo = 'crear',
     </ModalGeneral>
   );
 }
+
+const styles = StyleSheet.create({
+  clasificacionRow: {
+    flexDirection: 'row',
+    marginBottom: 15,
+    gap: 10,
+  },
+  clasificacionBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+  },
+  horizontalScroll: {
+    marginBottom: 15,
+  },
+  pillOpcion: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    marginRight: 8,
+  },
+  accionesImagenRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  ocrHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: -4,
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  ocrHintText: {
+    color: '#8e44ad',
+    fontSize: 12,
+    fontWeight: '500',
+    flex: 1,
+  },
+  ocrExitoText: {
+    color: '#27ae60',
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+  },
+  ocrResultadoWrapper: {
+    marginBottom: 12,
+  },
+  alertaFraudeBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 2,
+  },
+  alertaFraudeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  alertaFraudeTitulo: {
+    fontWeight: 'bold',
+    fontSize: 13,
+    flex: 1,
+  },
+  alertaFraudeItem: {
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  datePickerBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 48,
+    marginBottom: 12,
+    gap: 10,
+  },
+  datePickerTexto: {
+    flex: 1,
+    fontSize: 15,
+  },
+});
