@@ -252,4 +252,27 @@ class Banco extends Conexion
         
         return ['estatus' => true, 'mensaje' => 'Banco desactivado correctamente.'];
     }
+
+
+    /**
+     * Busca el ID del banco emisor a partir del nombre o código extraído por el OCR.
+     */
+    public function buscarIdPorNombreOCodigo(string $textoBanco, string $codigoDigitos = '')
+    {
+        if (trim($textoBanco) === '' && trim($codigoDigitos) === '') return null;
+        $sql = "SELECT id_banco 
+                FROM bancos 
+                WHERE activo = 1 
+                  AND (nombre_banco LIKE :nombre OR (:codigo != '' AND codigo = :codigo2))
+                LIMIT 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([
+            ':nombre' => '%' . $textoBanco . '%',
+            ':codigo' => $codigoDigitos,
+            ':codigo2' => $codigoDigitos
+        ]);
+
+        $id = $stmt->fetchColumn();
+        return $id ? (int) $id : null;
+    }
 }

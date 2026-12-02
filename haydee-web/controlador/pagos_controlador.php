@@ -17,6 +17,7 @@ use haydee\servicios\Sesiones;
 use haydee\servicios\GestorAuditoria;
 use haydee\servicios\GestorNotificaciones;
 use haydee\servicios\EscanerComprobantes;
+use haydee\servicios\GestorComprobantesOCR;
 use haydee\excepciones\HaydeeException;
 use haydee\excepciones\ValidacionException;
 
@@ -155,18 +156,39 @@ if (isset($_POST["operacion"])) {
         case 'registrar_pago':
             $respuesta = $pagos->realizar_consulta('registrar_pago');
             if ($respuesta['estatus']) {
-                // Ocultamos los detalles al auditor para evitar colapsos
-                // $pagos->set_detalles(null);
                 $auditor->registrarAuditoria(Accion::REGISTRAR);
 
                 $id_nuevo_pago = $respuesta['id'] ?? $respuesta['lastId'] ?? null;
-                
+
+                // persistencia OCR post-pago
+                if ($id_nuevo_pago && !empty($_POST['comprobante_hash'])) {
+                    $adminId = (int) ($_SESSION['id_usuario']?? 0);
+                    try {
+                        $datosConfirmados = GestorComprobantesOCR::extraerConfirmadosDesdeDetalles(
+                            $detalles[0] ?? [],
+                            $_POST,
+                            'pago'
+                        );
+                        GestorComprobantesOCR::persistirConfirmado(
+                            'pago',
+                            (int) $id_nuevo_pago,
+                            (string) $_POST['comprobante_hash'],
+                            $datosConfirmados,
+                            $adminId,
+                        );
+                    } catch (\Throwable $e) {
+                        // No re-lanzar. Solo log.
+                        error_log("GestorComprobantesOCR: persistencia falló tras pago {$id_nuevo_pago}: "
+                                  . $e->getMessage());
+                    }
+                }
+
                 if ($id_nuevo_pago) {
                     GestorNotificaciones::notificarAdmins(
-                        "Nuevo Pago Registrado", 
-                        "Requiere revisión y aprobación.", 
-                        "pagos", 
-                        $id_nuevo_pago, 
+                        "Nuevo Pago Registrado",
+                        "Requiere revisión y aprobación.",
+                        "pagos",
+                        $id_nuevo_pago,
                         TipoEventoNotificacion::PAGO_RECIBIDO->value
                     );
                 }
@@ -256,7 +278,14 @@ if (isset($_POST["validar"])) {
             break;
 
         case 'escanear_comprobante':
-            $respuesta = EscanerComprobantes::procesarPeticion($_FILES['comprobante'] ?? null);
+            $aptId  = !empty($_POST['apartamento_id'])  ? (int) $_POST['apartamento_id']  : null;
+            $mensId = !empty($_POST['mensualidad_id']) ? (int) $_POST['mensualidad_id'] : null;
+
+            $respuesta = EscanerComprobantes::procesarPeticion(
+                $_FILES['comprobante'] ?? null,
+                $aptId,
+                $mensId
+            );
             break;
 
         default:
@@ -268,9 +297,7 @@ if (isset($_POST["validar"])) {
     exit;
 }
 
-// =========================================================
 // CARGA DE DATOS PARA LA VISTA (Solo al cargar la página)
-// =========================================================
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     GestorAuditoria::inicializarBanderaConsulta(Modulo::GESTIONAR_PAGOS);
 

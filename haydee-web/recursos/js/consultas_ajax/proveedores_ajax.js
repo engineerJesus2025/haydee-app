@@ -183,7 +183,7 @@ async function eliminar(id) {
 // EVENTOS DEL MODAL
 document.getElementById('modal_proveedores').addEventListener('hide.bs.modal', () => {
     form.reset();
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
     document.getElementById('titulo_modal').textContent = 'Registrar Proveedor';
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-bag-plus");
     document.getElementById('texto_boton_formulario').textContent = 'Guardar Proveedor';

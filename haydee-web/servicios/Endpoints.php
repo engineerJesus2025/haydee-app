@@ -181,7 +181,14 @@ class Endpoints
             self::CONF_REQUIERE_AUTH => true,
             self::CONF_MODULO        => Modulo::GESTIONAR_MANTENIMIENTO,
             self::CONF_METODOS       => [MetodoHttp::GET, MetodoHttp::POST]
-        ]
+        ],
+        // OCR
+        'reentrenamiento' => [
+            Endpoints::CONF_ARCHIVO      => 'reentrenamiento_controlador.php',
+            Endpoints::CONF_MODULO       => Modulo::GESTIONAR_PAGOS,
+            Endpoints::CONF_REQUIERE_AUTH => true,
+            Endpoints::CONF_METODOS      => ['GET'],
+        ],
     ];
 
     /**

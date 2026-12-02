@@ -275,4 +275,13 @@ class CuentasCondominio extends Conexion
         
         return ['estatus' => true, 'mensaje' => 'Cuenta eliminada correctamente.'];
     }
+
+    // Se usa en el OCR
+    public function obtenerCuentaActivaUnica()
+    {
+        $sql = "SELECT id_cuenta FROM cuentas_condominio WHERE activo = 1 LIMIT 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->query($sql);
+        $id = $stmt->fetchColumn();
+        return $id ? (int) $id : null;
+    }
 }

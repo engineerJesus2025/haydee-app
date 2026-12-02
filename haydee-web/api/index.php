@@ -1,4 +1,5 @@
 <?php
+$tiempo_inicio = microtime(true);
 header("Access-Control-Allow-Origin: *");
 header("Content-Type: application/json; charset=UTF-8");
 header("Access-Control-Allow-Methods: POST, GET, PUT, DELETE, OPTIONS");
@@ -35,9 +36,8 @@ try {
 
     // Identidad
     $identidad = Sesiones::$usuarioLogueado;
-    $rolUsuario = strtolower($identidad['rol'] ?? $identidad['nombre_rol'] ?? '');
-    $esPropietario = ($rolUsuario === 'propietario');
-    $esAdministrador = ($rolUsuario === 'administrador');
+    $esAdministrador = Sesiones::esAdmin() && strtolower($identidad['rol'] ?? '') !== 'propietario';
+    $esPropietario   = !$esAdministrador;
     $correoUsuario = $identidad['correo'] ?? '';
 
     // Protocolo y Método
@@ -77,5 +77,10 @@ try {
     
 } finally {
     GestorTrafico::limpiarArchivosTemporales();
+
+    $tiempo_fin = microtime(true);
+    $tiempo_total = round(($tiempo_fin - $tiempo_inicio) * 1000, 2); // En milisegundos
+    error_log("Auditoria - Tiempo de respuesta del endpoint [{$endpoint}]: {$tiempo_total} ms");
+
     exit;
 }

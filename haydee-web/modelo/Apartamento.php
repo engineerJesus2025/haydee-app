@@ -286,4 +286,156 @@ class Apartamento extends Conexion
 
         return ['estatus' => true, 'datos' => $datos];
     }
+
+    /**
+     * Obtiene los IDs de apartamentos activos asociados al correo de un propietario logueado.
+     */
+    public function obtenerIdsPorCorreoHabitante(string $correo): array
+    {
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.correo = :correo 
+                  AND h.activo = 1 
+                  AND a.activo = 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':correo' => $correo]);
+
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Busca apartamentos vinculados a un habitante (propietario o familiar)
+     * mediante coincidencia exacta de cédula o teléfono (solo dígitos).
+     */
+    public function buscarIdsPorCedulaOTelefono(?string $cedulaDigitos, ?string $telefonoDigitos): array
+    {
+        $condiciones = [];
+        $params = [];
+
+        if (!empty($cedulaDigitos)) {
+            $condiciones[] = "REGEXP_REPLACE(h.cedula, '[^0-9]', '') = :cedula";
+            $params[':cedula'] = $cedulaDigitos;
+        }
+        if (!empty($telefonoDigitos)) {
+            $condiciones[] = "REGEXP_REPLACE(h.telefono, '[^0-9]', '') = :telefono";
+            $params[':telefono'] = $telefonoDigitos;
+        }
+
+        if (empty($condiciones)) {
+            return [];
+        }
+
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.activo = 1 
+                  AND a.activo = 1
+                  AND (" . implode(' OR ', $condiciones) . ")";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute($params);
+
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Respaldo cuando el banco enmascara dígitos en el capture (ej. "0414%123").
+     */
+    public function buscarIdsPorPatronEnmascarado(?string $patronCedula, ?string $patronTelefono): array
+    {
+        $condiciones = [];
+        $params = [];
+
+        if (!empty($patronCedula)) {
+            $condiciones[] = "REGEXP_REPLACE(h.cedula, '[^0-9]', '') LIKE :pced";
+            $params[':pced'] = $patronCedula;
+        }
+        if (!empty($patronTelefono)) {
+            $condiciones[] = "REGEXP_REPLACE(h.telefono, '[^0-9]', '') LIKE :ptel";
+            $params[':ptel'] = $patronTelefono;
+        }
+
+        if (empty($condiciones)) {
+            return [];
+        }
+
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.activo = 1 
+                  AND a.activo = 1
+                  AND (" . implode(' OR ', $condiciones) . ")";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute($params);
+
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function buscarIdsPorCedula(string $cedulaDigitos): array
+    {
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.activo = 1 AND a.activo = 1
+                  AND REGEXP_REPLACE(h.cedula, '[^0-9]', '') = :cedula";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':cedula' => $cedulaDigitos]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function buscarIdsPorTelefono(string $telefonoDigitos): array
+    {
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.activo = 1 AND a.activo = 1
+                  AND REGEXP_REPLACE(h.telefono, '[^0-9]', '') = :telefono";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':telefono' => $telefonoDigitos]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function buscarIdsPorTelefonoSufijo(string $sufijo4): array
+    {
+        $sql = "SELECT DISTINCT ha.apartamento_id
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                INNER JOIN apartamentos a ON ha.apartamento_id = a.id_apartamento
+                WHERE h.activo = 1 AND a.activo = 1
+                  AND RIGHT(REGEXP_REPLACE(h.telefono, '[^0-9]', ''), 4) = :sufijo";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':sufijo' => $sufijo4]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Cédulas y teléfonos de los habitantes activos del apartamento,
+     * para el contexto R1 (cedulas_autorizadas / telefonos_autorizados).
+     */
+    public function obtenerAutorizadosPorApartamento(int $apartamentoId): array
+    {
+        $sql = "SELECT h.cedula, h.telefono
+                FROM habitantes h
+                INNER JOIN habitantes_apartamentos ha ON h.id_habitante = ha.habitante_id
+                WHERE ha.apartamento_id = :apt AND h.activo = 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':apt' => $apartamentoId]);
+
+        $cedulas = [];
+        $telefonos = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if (!empty($row['cedula']))   $cedulas[]   = $row['cedula'];
+            if (!empty($row['telefono'])) $telefonos[] = $row['telefono'];
+        }
+        return [
+            'cedulas'   => array_values(array_unique($cedulas)),
+            'telefonos' => array_values(array_unique($telefonos)),
+        ];
+    }
+    
 }

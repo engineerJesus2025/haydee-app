@@ -13,6 +13,7 @@ use haydee\modelo\CuentasCondominio;
 use haydee\modelo\TipoGasto;
 use haydee\modelo\Bitacora;
 use haydee\servicios\GestorTasa;
+use haydee\servicios\GestorComprobantesOCR;
 use haydee\servicios\Sesiones;
 use haydee\servicios\GestorAuditoria;
 use haydee\servicios\EscanerComprobantes;
@@ -146,12 +147,34 @@ if (isset($_POST["operacion"])) {
                 $respuesta = $gastos->realizar_consulta('consultar_detalle_unico');
                 break;
 
-        case 'registrar_gasto':
+                case 'registrar_gasto':
             $respuesta = $gastos->realizar_consulta('registrar_gasto');
             if ($respuesta['estatus']) {
-                // Ocultamos el arreglo masivo al auditor
-                // $gastos->set_detalles(null);
                 $auditor->registrarAuditoria(Accion::REGISTRAR);
+
+                $id_nuevo_gasto = $respuesta['id'] ?? $respuesta['lastId'] ?? null;
+
+                // persistencia OCR
+                if ($id_nuevo_gasto && !empty($_POST['comprobante_hash'])) {
+                    $adminId = (int) ($_SESSION['id_usuario'] ?? 0);
+                    try {
+                        $datosConfirmados = GestorComprobantesOCR::extraerConfirmadosDesdeDetalles(
+                            $detalles[0] ?? [],
+                            $_POST,
+                            'gasto'
+                        );
+                        GestorComprobantesOCR::persistirConfirmado(
+                            'gasto',
+                            (int) $id_nuevo_gasto,
+                            (string) $_POST['comprobante_hash'],
+                            $datosConfirmados,
+                            $adminId
+                        );
+                    } catch (\Throwable $e) {
+                        error_log("GestorComprobantesOCR: persistencia falló tras gasto {$id_nuevo_gasto}: " . $e->getMessage());
+                    }
+                }
+
                 $codigoExito = HttpCodigo::CREADO->value;
             }
             break;
@@ -240,7 +263,11 @@ if (isset($_POST["validar"])) {
             break;
 
         case 'escanear_comprobante':
-            $respuesta = EscanerComprobantes::procesarPeticion($_FILES['comprobante'] ?? null);
+            $respuesta = EscanerComprobantes::procesarPeticion(
+                $_FILES['comprobante'] ?? null,
+                null, null, null,
+                'gasto'
+            );
             break;
 
         default:

@@ -1,8 +1,6 @@
 <?php
 namespace haydee\servicios;
 
-namespace haydee\servicios;
-
 use haydee\enums\HttpCodigo;
 use haydee\excepciones\ValidacionException;
 use haydee\excepciones\SeguridadException;
@@ -44,6 +42,9 @@ class Excepciones
             $datosError['titulo'] = 'Operacion No Permitida';
             $datosError['color']  = '#3b82f6'; // Azul/Info
             $datosError['icono']  = 'info-circle';
+
+            error_log(sprintf("[REF: %s] [%s] Error de negocio: %s", 
+                $incidenteId, $codigoHttp, $mensajeOriginal));
             
         } elseif ($e instanceof SeguridadException) {
             $datosError['tipo']   = 'seguridad';
@@ -58,7 +59,25 @@ class Excepciones
             
             error_log(sprintf("[REF: %s] [%s] Bloqueo de Seguridad: %s | IP: %s | %s %s", 
                 $incidenteId, $codigoHttp, $mensajeOriginal, $ipToken, $metodo, $uri));
-                
+
+            // La app móvil necesita saber cuánto falta para reintentar;
+            $expiracion = $_SESSION['rate_limit_expiracion'] ?? null;
+            if ($codigoHttp === 429 || ($codigoHttp === 403 && $expiracion !== null)) {
+                $datosError['tipo']   = 'rate_limit';
+                $datosError['titulo'] = 'Demasiadas Peticiones';
+                $datosError['color']  = '#f59e0b';
+                $datosError['icono']  = 'clock-alert';
+
+                if ($expiracion === 'permanente') {
+                    $datosError['permanente']  = true;
+                    $datosError['retry_after'] = null;
+                } else {
+                    $datosError['permanente']  = false;
+                    $datosError['retry_after'] = is_numeric($expiracion)
+                        ? max(1, (int)$expiracion - time())
+                        : 60;
+                }
+            }  
         } elseif ($e instanceof BaseDatosException || $e instanceof \PDOException) {
             $datosError['tipo']   = 'bd';
             $datosError['titulo'] = 'Error de Datos';

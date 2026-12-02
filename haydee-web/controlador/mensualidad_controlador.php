@@ -22,10 +22,12 @@ if (isset($_POST["operacion"])) {
 
     Sesiones::verificarPermisoAccion(Modulo::GESTIONAR_MENSUALIDAD, $operacion);
 
-    if (isset($_POST['fecha']) && strpos($_POST['fecha'], '-') !== false) {
-        list($anio, $mes, $dia) = explode('-', $_POST['fecha']);
-        $_POST['mes'] = (intval($mes));
-        $_POST['anio'] = (intval($anio));
+    if (isset($_POST['fecha']) && is_string($_POST['fecha']) && strpos($_POST['fecha'], '-') !== false) {
+        $partesFecha = explode('-', $_POST['fecha']);
+        if (count($partesFecha) === 3) {
+            $_POST['anio'] = intval($partesFecha[0]);
+            $_POST['mes']  = intval($partesFecha[1]);
+        }
     }
 
     // VALIDACION DE CABECERA
@@ -43,9 +45,15 @@ if (isset($_POST["operacion"])) {
 
     // VALIDACION DE DETALLES (APARTAMENTOS Y PRESUPUESTOS)
     if (in_array($operacion, ['registrar_mensualidad', 'modificar_mensualidad'])) {
-        $datos_apartamentos = json_decode($_POST['datos_apartamentos'], true);
-        
-        if (json_last_error() !== JSON_ERROR_NONE || empty($datos_apartamentos)) {
+        $rawApartamentos = $_POST['datos_apartamentos'] ?? null;
+
+        if (!is_string($rawApartamentos) || trim($rawApartamentos) === '') {
+            throw new ValidacionException('Error en el formato de datos o no hay apartamentos para procesar.', []);
+        }
+
+        $datos_apartamentos = json_decode($rawApartamentos, true);
+
+        if (json_last_error() !== JSON_ERROR_NONE || !is_array($datos_apartamentos) || empty($datos_apartamentos)) {
             throw new ValidacionException('Error en el formato de datos o no hay apartamentos para procesar.', []);
         }
 
@@ -54,25 +62,38 @@ if (isset($_POST["operacion"])) {
         $validadorBD = new ValidadorBD();
 
         foreach ($datos_apartamentos as $index => $detalle) {
+            if (!is_array($detalle)) {
+                $erroresDetalles["detalle_" . $index][] = "Estructura de apartamento inválida.";
+                continue;
+            }
+
             $validadorTemp = new Validador();
             $validadorTemp->validarConjunto($detalle, $reglasDetalle);
-            
-            // Recoger errores base del detalle
+
             if ($validadorTemp->tieneErrores()) {
                 $erroresFila = $validadorTemp->obtenerErrores();
-                foreach($erroresFila as $campo => $mensajes) {
-                    $erroresDetalles["detalle_" . $index . "_" . $campo] = $mensajes; 
+                foreach ($erroresFila as $campo => $mensajes) {
+                    $erroresDetalles["detalle_" . $index . "_" . $campo] = $mensajes;
                 }
             }
 
-            // Validación manual del sub-arreglo "id_presupuestos"
+            // Validación explícita para impedir montos <= 0 o descuentos que anulen/negativicen la cuota
+            $montoDetalle = isset($detalle['monto']) && is_numeric($detalle['monto']) ? (float) $detalle['monto'] : 0;
+            $descuentoDetalle = isset($detalle['descuento']) && is_numeric($detalle['descuento']) ? (float) $detalle['descuento'] : 0;
+
+            if ($montoDetalle <= 0) {
+                $erroresDetalles["detalle_" . $index . "_monto"][] = "El monto debe ser mayor a 0.";
+            } elseif ($descuentoDetalle >= $montoDetalle) {
+                $erroresDetalles["detalle_" . $index . "_descuento"][] = "El descuento no puede ser igual o mayor al monto base.";
+            }
+
             if (empty($detalle['id_presupuestos']) || !is_array($detalle['id_presupuestos'])) {
                 $erroresDetalles["detalle_" . $index . "_id_presupuestos"][] = "Falta la lista de presupuestos asociados.";
             } else {
                 foreach ($detalle['id_presupuestos'] as $id_p) {
                     if (!$validadorBD->existe('detalles_presupuesto', 'id_detalle_presupuesto', $id_p)) {
                         $erroresDetalles["detalle_" . $index . "_id_presupuestos"][] = "Uno o más presupuestos seleccionados son inválidos.";
-                        break; 
+                        break;
                     }
                 }
             }
@@ -150,8 +171,7 @@ if (isset($_POST["operacion"])) {
             break;
 
         case 'consultar_tasa_dolar':
-            $respuesta = $mensualidad->realizar_consulta('
-                consultar_tasa_dolar_mensualidades');
+            $respuesta = $mensualidad->realizar_consulta('consultar_tasa_dolar_mensualidades');
             break;
 
         case 'registrar_mensualidad':

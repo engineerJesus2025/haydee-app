@@ -384,7 +384,6 @@ function recolectarDatosTabla() {
         const montoNeto = parseFloat(fila.querySelector(".celda-total-neto").textContent) || 0;
         const descuento = parseFloat(fila.querySelector('.input-descuento').value) || 0;
         const montoBruto = montoNeto + descuento; 
-
         if (montoBruto <= 0) return;
 
         const idMensualidad = fila.querySelector(".celda-total-neto").dataset.idMensualidad || '';
@@ -818,7 +817,6 @@ function abrirAsistenteExoneracion(id_apartamento, participacion) {
     });
 }
 
-
 async function registrarMensualidad() {
     const datos = recolectarDatosTabla();
     if (datos.length === 0) {
@@ -831,9 +829,9 @@ async function registrarMensualidad() {
 
     const formData = new FormData();
     formData.append("operacion", "registrar_mensualidad");
+    formData.append("tasa_dolar", tasaDolar);
     formData.append("mes", mes);
     formData.append("anio", anio);
-    formData.append("tasa_dolar", tasaDolar);
     formData.append("porcentaje_interes", document.getElementById("porcentaje_demora").value);
     formData.append("limite_mensualidad", document.getElementById("dia_limite").value);
     formData.append("datos_apartamentos", JSON.stringify(datos));
@@ -904,6 +902,8 @@ function resetModalMensualidad() {
         delete celdaTotal.dataset.idMensualidad;
         delete fila.dataset.exoneraciones;
     });
+
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 
     document.getElementById("foot_monto_base").textContent = "0.00 Bs.";
     document.getElementById("foot_total_exoneracion").textContent = "0.00";

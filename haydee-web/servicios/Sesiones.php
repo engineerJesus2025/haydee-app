@@ -206,6 +206,33 @@ class Sesiones
         }
     }
 
+    public static function esAdmin(?array $permisos = null): bool
+    {
+        $listaPermisos = $permisos ?? self::$permisosAPI ?? $_SESSION["permisos"] ?? null;
+        if (!$listaPermisos || !is_array($listaPermisos)) {
+            return false;
+        }
+
+        // Los propietarios NO tienen CONSULTAR en ninguno de estos (ni siquiera lectura). MVP
+        $modulosAdmin = [
+            Modulo::GESTIONAR_USUARIOS->value,
+            Modulo::GESTIONAR_ROLES->value,
+            Modulo::GESTIONAR_APARTAMENTOS->value,
+            Modulo::GESTIONAR_GASTOS->value,
+            Modulo::GESTIONAR_MENSUALIDAD->value,
+        ];
+
+        foreach ($listaPermisos as $permisoArr) {
+            $moduloId = (int)($permisoArr['modulo_id'] ?? 0);
+            $permiso  = $permisoArr['permiso'] ?? '';
+            if ($permiso === Accion::CONSULTAR->value
+                && in_array($moduloId, $modulosAdmin, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function cerrarSesion()
     {
         if (session_status() === PHP_SESSION_ACTIVE) {

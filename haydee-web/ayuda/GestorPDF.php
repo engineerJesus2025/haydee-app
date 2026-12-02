@@ -32,4 +32,26 @@ class GestorPDF
         $dompdf->stream($nombre_archivo . self::EXTENSION_ARCHIVO);
         exit;
     }
+
+    public static function generarBase64($ruta_vista, $datos, $orientacion = 'portrait')
+    {
+        extract($datos);
+
+        ob_start();
+        require_once $ruta_vista;
+        $html = ob_get_clean();
+
+        $dompdf = new Dompdf(['enable_remote' => true]);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper(self::FORMATO_PAPEL, $orientacion);
+        $dompdf->render();
+
+        $pdfBytes = $dompdf->output();
+
+        return [
+            'pdf_base64'     => base64_encode($pdfBytes),
+            'tamano_bytes'   => strlen($pdfBytes),
+        ];
+    }
+
 }

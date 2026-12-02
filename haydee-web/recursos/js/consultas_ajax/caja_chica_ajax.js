@@ -125,7 +125,7 @@ function limpiarModalRegistroGastos() {
     
     document.getElementById("form_registro_gasto").reset();
     document.getElementById("fondos_restante").textContent = document.getElementById("fondos_caja")?.textContent || '';
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 
     let monto = document.getElementById("monto");
     if (monto && monto.getAttribute("monto") === "$") {

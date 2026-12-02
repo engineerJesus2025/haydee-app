@@ -9,6 +9,10 @@ let tasa_dolar = parseFloat(localStorage.getItem("tasa_dolar") || 1).toFixed(2);
 const permisoModificar = window.PermisosModulo?.modificar || false;
 const permisoEliminar = window.PermisosModulo?.eliminar || false;
 
+// ESTADO OCR
+let ocrDataActual = null;
+let comprobanteHashActual = null;
+
 // INICIALIZACIÓN
 document.addEventListener("DOMContentLoaded", () => {
     consultar();
@@ -78,6 +82,8 @@ function resetModalPagos() {
     document.getElementById("mensualidad_id").setAttribute("disabled", "true");
     document.getElementById("mensualidad_id").innerHTML = "<option selected hidden value=''>Escoja primero un Apartamento</option>";
 
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
+
     // Dejar solo el primer bloque de detalle
     const detallesContainer = document.getElementById("detalles_container");
     const bloques = detallesContainer.querySelectorAll(".detalle-pago");
@@ -100,6 +106,8 @@ function resetModalPagos() {
     document.getElementById("detalles_container").classList.remove("d-none");
     document.getElementById("boton_formulario").classList.remove("d-none");
     document.getElementById("agregar_detalle").classList.remove("d-none");
+
+    limpiarAnalisisOCR();
 }
 
 function agregarDetallePago() {
@@ -191,6 +199,213 @@ function obtenerConfigEstadoPago(estado) {
     }
 
     return { color, icono, texto: est };
+}
+
+function limpiarAnalisisOCR() {
+    ocrDataActual = null;
+    comprobanteHashActual = null;
+
+    const ids = [
+        'ocr_analisis_panel', 'ocr_banner_confianza', 'ocr_analisis_fraude',
+        'ocr_alertas_container', 'ocr_checkbox_container',
+        'ocr_candidatos_container', 'ocr_advertencias_container'
+    ];
+    ids.forEach(id => document.getElementById(id)?.classList.add('d-none'));
+
+    const chk = document.getElementById('ocr_confirmar_alertas');
+    if (chk) chk.checked = false;
+
+    if (boton_formulario) {
+        delete boton_formulario.dataset.ocrBlocked;
+    }
+    sincronizarEstadoBotonPago(); 
+}
+
+function renderizarAnalisisOCR(data, bloque = null) {
+    const alertasArr = Array.isArray(data?.analisis_fraude?.alertas) ? data.analisis_fraude.alertas : [];
+    const alertaRefDuplicada = alertasArr.find(a => a.codigo === 'REFERENCIA_DUPLICADA');
+
+    if (alertaRefDuplicada && bloque) {
+        const refInput = bloque.querySelector('.referencia');
+        if (refInput) {
+            EstadoInputs.marcarError(refInput,
+                alertaRefDuplicada.mensaje || 'Esta referencia ya existe en otro pago.');
+        }
+        if (boton_formulario) {
+            boton_formulario.dataset.ocrBlocked = 'true';
+        }
+    } else if (boton_formulario) {
+        delete boton_formulario.dataset.ocrBlocked;
+    }
+
+    const panel = document.getElementById('ocr_analisis_panel');
+    if (!panel) return;
+
+    ocrDataActual = data;
+    comprobanteHashActual = data.imagen_hash || null;
+
+    let visible = false;
+
+    // Banner baja confianza
+    const banner = document.getElementById('ocr_banner_confianza');
+    if (data.requiere_revision_manual === true && data.metadatos?.confianza != null) {
+        document.getElementById('ocr_banner_confianza_texto').textContent =
+            `OCR con baja confianza (${data.metadatos.confianza}%) — revisar manualmente los datos extraídos.`;
+        banner.classList.remove('d-none');
+        visible = true;
+    } else {
+        banner.classList.add('d-none');
+    }
+
+    // Análisis de fraude (solo si es RELEVANTE)
+    const fraude = data.analisis_fraude;
+    const bloqueFraude = document.getElementById('ocr_analisis_fraude');
+    const chkCont = document.getElementById('ocr_checkbox_container');
+    const chk     = document.getElementById('ocr_confirmar_alertas');
+
+    if (fraude && typeof fraude === 'object') {
+        const nivel  = (fraude.nivel_riesgo || 'BAJO').toUpperCase();
+        const score  = Math.max(0, Math.min(100, parseInt(fraude.score_riesgo, 10) || 0));
+        const esSosp = fraude.es_sospechoso === true;
+
+        const fraudeRelevante = esSosp
+            || alertasArr.length > 0
+            || nivel !== 'BAJO'
+            || score >= 20;
+
+        if (fraudeRelevante) {
+            bloqueFraude.classList.remove('d-none');
+            visible = true;
+
+            const colorMap = { BAJO: 'success', MEDIO: 'warning', ALTO: 'danger' };
+            const iconMap  = {
+                BAJO:  'bi-shield-check',
+                MEDIO: 'bi-exclamation-triangle-fill',
+                ALTO:  'bi-exclamation-octagon-fill'
+            };
+            const color = colorMap[nivel] || 'secondary';
+            const icono = iconMap[nivel]  || 'bi-shield';
+
+            document.getElementById('ocr_riesgo_badge').innerHTML =
+                ComponentesUI.crearSoftBadge(color, `bi ${icono}`, `Riesgo ${nivel}`);
+
+            const bar = document.getElementById('ocr_riesgo_progress');
+            document.getElementById('ocr_riesgo_score').textContent = `${score}%`;
+            bar.style.width = `${score}%`;
+            bar.className = `progress-bar bg-${color}`;
+
+            // Alertas
+            const alertas = [...alertasArr];
+            const ord = { ALTA: 0, MEDIA: 1, BAJA: 2 };
+            alertas.sort((a, b) => (ord[a.severidad] ?? 3) - (ord[b.severidad] ?? 3));
+
+            const alertasCont = document.getElementById('ocr_alertas_container');
+            const lista = document.getElementById('ocr_alertas_list');
+            lista.innerHTML = '';
+
+            if (alertas.length > 0) {
+                const sevCfg = {
+                    ALTA:  { color: 'danger',  icon: 'bi-exclamation-octagon-fill' },
+                    MEDIA: { color: 'warning', icon: 'bi-exclamation-triangle-fill' },
+                    BAJA:  { color: 'info',    icon: 'bi-info-circle-fill' }
+                };
+                alertas.forEach(a => {
+                    const sev = (a.severidad || 'BAJA').toUpperCase();
+                    const cfg = sevCfg[sev] || sevCfg.BAJA;
+                    const li = document.createElement('li');
+                    li.className = 'mb-2 d-flex align-items-start';
+                    li.innerHTML = `
+                        <i class="bi ${cfg.icon} text-${cfg.color} me-2 mt-1"></i>
+                        <div>
+                            <span class="badge badge-soft-${cfg.color} me-1" style="font-size:.7rem;">${sev}</span>
+                            <span class="text-body-emphasis small">${a.mensaje || a.codigo || ''}</span>
+                        </div>`;
+                    lista.appendChild(li);
+                });
+                alertasCont.classList.remove('d-none');
+            } else {
+                alertasCont.classList.add('d-none');
+            }
+
+            // Checkbox: solo si es_sospechoso
+            if (esSosp) {
+                chkCont.classList.remove('d-none');
+                chk.checked = false;
+            } else {
+                chkCont.classList.add('d-none');
+                chk.checked = false;
+            }
+        } else {
+            bloqueFraude.classList.add('d-none');
+            if (chkCont) chkCont.classList.add('d-none');
+            if (chk) chk.checked = false;
+        }
+    } else {
+        bloqueFraude.classList.add('d-none');
+        if (chkCont) chkCont.classList.add('d-none');
+        if (chk) chk.checked = false;
+    }
+
+    // Dropdown de candidatos
+    const cands = Array.isArray(data.apartamentos_candidatos) ? data.apartamentos_candidatos : [];
+    const candCont = document.getElementById('ocr_candidatos_container');
+    const candSel = document.getElementById('ocr_candidatos_select');
+
+    if (cands.length > 1) {
+        candSel.innerHTML = '<option value="">Seleccione un apartamento</option>';
+        cands.forEach(c => {
+            const optApto = document.querySelector(`#apartamento_id option[value="${c.id_apartamento}"]`);
+            const label = optApto ? optApto.textContent.trim() : `ID ${c.id_apartamento}`;
+            const opt = document.createElement('option');
+            opt.value = c.id_apartamento;
+            opt.textContent = `${label} · ${c.coincidencia || 'coincidencia'}`;
+            candSel.appendChild(opt);
+        });
+        candCont.classList.remove('d-none');
+        visible = true;
+    } else {
+        candCont.classList.add('d-none');
+    }
+
+    // Advertencias
+    const advs = Array.isArray(data.advertencias) ? data.advertencias : [];
+    const advCont = document.getElementById('ocr_advertencias_container');
+    const advList = document.getElementById('ocr_advertencias_list');
+    advList.innerHTML = '';
+
+    if (advs.length > 0) {
+        advs.forEach(a => {
+            const li = document.createElement('li');
+            li.className = 'mb-1 d-flex align-items-start';
+            li.innerHTML = `<i class="bi bi-info-circle text-body-secondary me-2 mt-1"></i><span>${a}</span>`;
+            advList.appendChild(li);
+        });
+        advCont.classList.remove('d-none');
+        visible = true;
+    } else {
+        advCont.classList.add('d-none');
+    }
+
+    panel.classList.toggle('d-none', !visible);
+    sincronizarEstadoBotonPago();
+}
+
+function verificarCheckboxObligatorio() {
+    // la referencia detectada ya existe → corregir antes de continuar
+    if (boton_formulario?.dataset.ocrBlocked === 'true') {
+        Alertas.mostrar('error', 'Referencia duplicada',
+            'La referencia detectada ya existe en otro pago. Corrija el número de referencia antes de registrar.');
+        return false;
+    }
+
+    const cont = document.getElementById('ocr_checkbox_container');
+    const chk  = document.getElementById('ocr_confirmar_alertas');
+    if (cont && !cont.classList.contains('d-none') && chk && !chk.checked) {
+        Alertas.mostrar('warning', 'Confirmación requerida',
+            'Debe revisar y confirmar las alertas de seguridad antes de registrar el pago.');
+        return false;
+    }
+    return true;
 }
 
 async function cargarMensualidades(id_fuerza = null) {
@@ -402,10 +617,16 @@ function recolectarDatosFormData(operacion, id_pago = null) {
         }
     });
 
+    // adjuntar hash de comprobante escaneado (solo en registro nuevo)
+    if (operacion === 'registrar_pago' && comprobanteHashActual) {
+        formData.append('comprobante_hash', comprobanteHashActual);
+    }
+
     return formData;
 }
 
 async function registrar() {
+    if (!verificarCheckboxObligatorio()) return;
     const estadoSeleccionado = document.getElementById("estado")?.value || "PENDIENTE";
     const htmlVistaPrevia = generarHtmlVistaPrevia("Desglose de Pagos");
 
@@ -445,6 +666,7 @@ async function registrar() {
 }
 
 async function modificar(id) {
+    if (!verificarCheckboxObligatorio()) return;
     if (!validarMontoTotal()) return;
 
     const estadoSeleccionado = document.getElementById("estado")?.value || "PENDIENTE";
@@ -601,6 +823,8 @@ function generarHtmlVistaPrevia(tituloCard, BadgeEstatusHtml = "") {
 }
 
 async function prepararFormulario(id) {
+    limpiarAnalisisOCR();
+
     let datos = new FormData();
     datos.append('id_pago', id);
     datos.append('operacion', 'consultar_pago');
@@ -836,21 +1060,32 @@ async function ejecutarLecturaOCR(inputImagen) {
     const inputMonto = bloque.querySelector('.monto');
     const inputRef = bloque.querySelector('.referencia');
     const selectBanco = bloque.querySelector('.banco_id');
+    const selectCuenta = bloque.querySelector('.cuenta_id');
     const inputFecha = bloque.querySelector('.fecha_pago');
 
-    // Bloqueo de UI
+    const selectApartamento = document.getElementById('apartamento_id');
+    const selectMensualidad = document.getElementById('mensualidad_id');
+    const esModificacion = boton_formulario.hasAttribute('modificar');
+
+    // Bloqueo de UI en detalle y cabecera durante el análisis
     inputMonto.disabled = true;
     inputRef.disabled = true;
     selectBanco.disabled = true;
-    if (inputFecha) inputFecha.disabled = true; 
+    if (selectCuenta) selectCuenta.disabled = true;
+    if (inputFecha) inputFecha.disabled = true;
+    if (!esModificacion && selectApartamento) selectApartamento.disabled = true;
+    if (!esModificacion && selectMensualidad) selectMensualidad.disabled = true;
 
-    // Toast Informativo
+    limpiarAnalisisOCR();
+
     Notificaciones.mostrarToast('info', 'Analizando comprobante', 'Extrayendo datos con Inteligencia Artificial...');
 
     let formData = new FormData();
     formData.append("validar", "escanear_comprobante");
     formData.append("comprobante", inputImagen.files[0]);
-
+    formData.append('apartamento_id', document.getElementById('apartamento_id').value || '');
+    formData.append('mensualidad_id',    document.getElementById('mensualidad_id').value || '');
+    
     try {
         let data = await Peticiones.enviar(formData, "", false);
 
@@ -858,52 +1093,94 @@ async function ejecutarLecturaOCR(inputImagen) {
             return;
         }
 
+        // Notificacion segun nivel de confianza
         if (data.estatus) {
-            Notificaciones.mostrarToast('success', '¡Comprobante leído!', 'Campos autocompletados con alta precisión.');
-            
-            // Llenar monto y disparar el cálculo de dólares
-            if (data.monto) {
-                inputMonto.value = data.monto;
-                inputMonto.dispatchEvent(new Event('input', { bubbles: true })); 
-            }
-            
-            // Llenar referencia y disparar su validación AJAX
-            if (data.referencia) {
-                inputRef.value = data.referencia;
-                inputRef.dispatchEvent(new Event('keyup', { bubbles: true }));
+            Notificaciones.mostrarToast('success', '¡Comprobante leído!', data.mensaje || 'Campos autocompletados con alta precisión.');
+            renderizarAnalisisOCR(data, bloque);
+        } else {
+            Notificaciones.mostrarToast('warning', 'Revisión manual sugerida', data.mensaje);
+        }
+
+        // Autocompletar campos bancarios del renglón (tanto en éxito como en recuperación parcial)
+        if (data.monto) {
+            inputMonto.value = data.monto;
+            inputMonto.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+
+        if (data.referencia) {
+            inputRef.value = data.referencia;
+            inputRef.dispatchEvent(new Event('keyup', { bubbles: true }));
+            inputRef.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        if (data.fecha && inputFecha) {
+            inputFecha.value = data.fecha;
+            inputFecha.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        // Banco origen: priorizamos el ID resuelto por BD y mantenemos fallback por código
+        if (data.banco_id) {
+            selectBanco.value = data.banco_id;
+            selectBanco.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (data.banco) {
+            Array.from(selectBanco.options).forEach(opt => {
+                if (opt.dataset.codigo === data.banco) {
+                    selectBanco.value = opt.value;
+                }
+            });
+            selectBanco.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        // Cuenta receptora única del condominio
+        if (data.cuenta_id && selectCuenta && !selectCuenta.value) {
+            selectCuenta.value = data.cuenta_id;
+            selectCuenta.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        // Autocompletar Cabecera (Apartamento y Mensualidad) solo en registros nuevos
+        if (!esModificacion && selectApartamento && data.apartamento_id) {
+            // Solo sobreescribimos si el usuario aún no había elegido un apartamento manualmente
+            if (!selectApartamento.value) {
+                const existeApto = selectApartamento.querySelector(`option[value="${data.apartamento_id}"]`);
+                if (existeApto) {
+                    selectApartamento.value = data.apartamento_id;
+                    // Esperamos a que se carguen y rendericen las mensualidades pendientes en el DOM
+                    await cargarMensualidades(data.apartamento_id);
+                }
             }
 
-            // Llenar fecha 
-            if (data.fecha && inputFecha) {
-                inputFecha.value = data.fecha;
-                inputFecha.dispatchEvent(new Event('change', { bubbles: true }));
+            // Si el apartamento activo coincide con el detectado, seleccionamos la mensualidad deducida
+            if (
+                String(selectApartamento.value) === String(data.apartamento_id) &&
+                data.mensualidad_id &&
+                selectMensualidad &&
+                !selectMensualidad.disabled
+            ) {
+                const existeMensualidad = selectMensualidad.querySelector(`option[value="${data.mensualidad_id}"]`);
+                if (existeMensualidad) {
+                    selectMensualidad.value = data.mensualidad_id;
+                    selectMensualidad.dispatchEvent(new Event('change', { bubbles: true }));
+                }
             }
-
-            // Buscar el banco
-            if (data.banco) {
-                Array.from(selectBanco.options).forEach(opt => {
-                    if (opt.dataset.codigo === data.banco) {
-                        selectBanco.value = opt.value;
+        }
+        // Desbloqueo al corregir la referencia detectada como duplicada
+        if (bloque && !bloque.dataset.ocrRefWatch) {
+            bloque.dataset.ocrRefWatch = '1';
+            const refInputWatch = bloque.querySelector('.referencia');
+            if (refInputWatch) {
+                refInputWatch.addEventListener('input', function () {
+                    if (boton_formulario?.dataset.ocrBlocked === 'true') {
+                        const refOcr = String(ocrDataActual?.datos?.numero_referencia ?? '').trim();
+                        if (this.value.trim() !== refOcr) {
+                            delete boton_formulario.dataset.ocrBlocked;
+                            EstadoInputs.limpiar(this);
+                            const chkCont = document.getElementById('ocr_checkbox_container');
+                            const chk = document.getElementById('ocr_confirmar_alertas');
+                            const requiereCheck = chkCont && !chkCont.classList.contains('d-none') && chk && !chk.checked;
+                            boton_formulario.disabled = !!requiereCheck;
+                        }
                     }
                 });
-                selectBanco.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-
-        } else {
-            // Falló por baja confianza pero se intenta recuperar lo parcial
-            Notificaciones.mostrarToast('warning', 'Revisión manual sugerida', data.mensaje);
-            
-            if (data.monto) {
-                inputMonto.value = data.monto;
-                inputMonto.dispatchEvent(new Event('input', { bubbles: true })); 
-            }
-            if (data.referencia) {
-                inputRef.value = data.referencia;
-                inputRef.dispatchEvent(new Event('keyup', { bubbles: true }));
-            }
-            if (data.fecha && inputFecha) {
-                inputFecha.value = data.fecha;
-                inputFecha.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
     } catch (error) {
@@ -913,13 +1190,72 @@ async function ejecutarLecturaOCR(inputImagen) {
         inputMonto.disabled = false;
         inputRef.disabled = false;
         selectBanco.disabled = false;
-        if (inputFecha) inputFecha.disabled = false; 
+        if (selectCuenta) selectCuenta.disabled = false;
+        if (inputFecha) inputFecha.disabled = false;
+        if (!esModificacion && selectApartamento) selectApartamento.disabled = false;
+
+        // Solo habilitamos mensualidad_id si ya tiene opciones válidas cargadas
+        if (!esModificacion && selectMensualidad && selectMensualidad.options.length > 1) {
+            selectMensualidad.disabled = false;
+        }
+    }
+}
+
+function sincronizarEstadoBotonPago() {
+    if (!boton_formulario) return;
+
+    if (boton_formulario.dataset.ocrBlocked === 'true') {
+        boton_formulario.disabled = true;
+        return;
+    }
+
+    const chkCont = document.getElementById('ocr_checkbox_container');
+    const chk     = document.getElementById('ocr_confirmar_alertas');
+
+    const checkboxVisible = chkCont
+        && !chkCont.classList.contains('d-none')
+        && !chkCont.closest('.d-none');
+
+    if (checkboxVisible && chk && !chk.checked) {
+        boton_formulario.disabled = true;
+    } else {
+        boton_formulario.disabled = false;
     }
 }
 
 
 // AYUDA INTERACTIVA
 document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('ocr_confirmar_alertas')?.addEventListener('change', function () {
+        sincronizarEstadoBotonPago();
+    });
+    document.getElementById('ocr_confirmar_alertas')?.addEventListener('input', function () {
+        sincronizarEstadoBotonPago();
+    });
+
+    document.getElementById('ocr_candidatos_select')?.addEventListener('change', async function () {
+        const id = this.value;
+        if (!id) return;
+
+        const selApto = document.getElementById('apartamento_id');
+        const selMen  = document.getElementById('mensualidad_id');
+
+        if (selApto) {
+            selApto.value = id;
+            await cargarMensualidades(id);
+        }
+
+        if (ocrDataActual?.mensualidad_sugerida?.id_mensualidad
+            && selMen && !selMen.disabled) {
+            const opt = selMen.querySelector(`option[value="${ocrDataActual.mensualidad_sugerida.id_mensualidad}"]`);
+            if (opt) {
+                selMen.value = opt.value;
+                selMen.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    });
+
+
     const stepsPrincipal = [
             { element: '.page-header', popover: { title: 'Módulo de Pagos', description: 'Bienvenido. Desde aquí puedes registrar, verificar y gestionar los pagos de las mensualidades del condominio.', side: "bottom", align: 'start' } },
             { element: '[data-bs-target="#modal_pagos"]', popover: { title: 'Nuevo Pago', description: 'Haz clic aquí para abrir el formulario y reportar un nuevo pago de un apartamento.', side: "right", align: 'start' } },

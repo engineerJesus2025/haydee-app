@@ -1,4 +1,83 @@
 const Tablas = {
+    /**
+     * Extrae texto plano limpio a partir de un string HTML o un Nodo DOM
+     */
+    extraerTextoVisible(contenido) {
+        if (contenido === null || contenido === undefined) return "";
+        if (contenido instanceof Node) {
+            return (contenido.textContent || "").trim();
+        }
+        const str = String(contenido);
+        if (!str.includes("<")) return str.trim();
+
+        const temp = document.createElement("div");
+        temp.innerHTML = str;
+        return (temp.textContent || temp.innerText || "").trim();
+    },
+
+    /**
+     * Genera el tooltip leyendo el contenido visual ya formateado en la celda
+     */
+    tooltipCelda(e, cell) {
+        const celda = typeof e?.getElement === "function" ? e : cell;
+        if (!celda) return undefined;
+
+        const elemento = celda.getElement();
+        const tieneTooltipPropio =
+            !celda.getField() ||
+            Boolean(elemento.querySelector('[data-tooltip="true"]')) ||
+            Boolean(e?.target?.closest?.('[data-tooltip="true"]'));
+
+        if (tieneTooltipPropio) {
+            elemento.removeAttribute("title");
+            queueMicrotask(() => elemento.removeAttribute("title"));
+            return undefined;
+        }
+
+        const texto = (elemento.innerText || elemento.textContent || "")
+            .replace(/\s+/g, " ")
+            .trim();
+
+        if (!texto) {
+            elemento.removeAttribute("title");
+            queueMicrotask(() => elemento.removeAttribute("title"));
+            return undefined;
+        }
+
+        return texto;
+    },
+
+    /**
+     * Obtiene tanto el valor original como el texto resultante del formatter de la columna
+     */
+    obtenerTextoFormateadoColumna(col, data) {
+        const valorCrudo = col.field.split(".").reduce((acc, parte) => acc?.[parte], data);
+        const textoCrudo = valorCrudo !== null && valorCrudo !== undefined ? String(valorCrudo) : "";
+
+        if (typeof col.formatter === "function") {
+            try {
+                // Simulamos el objeto cell para evaluar el formatter incluso en filas no renderizadas por paginación
+                const celdaVirtual = {
+                    getValue: () => valorCrudo,
+                    getData: () => data,
+                    getField: () => col.field,
+                    getRow: () => ({ getData: () => data }),
+                    getColumn: () => ({ getField: () => col.field, getDefinition: () => col }),
+                    getElement: () => document.createElement("div")
+                };
+
+                const salidaFormateada = col.formatter(celdaVirtual, col.formatterParams || {}, () => {});
+                const textoFormateado = Tablas.extraerTextoVisible(salidaFormateada);
+
+                return `${textoCrudo} ${textoFormateado}`.trim();
+            } catch (error) {
+                return textoCrudo;
+            }
+        }
+
+        return textoCrudo;
+    },
+
     cargarTabulador(idContenedor, url, columnas, opciones = {}, mostrarCarga = true) {
         const config = {
             movableColumns: true,
@@ -54,10 +133,6 @@ const Tablas = {
 
                 let registros = [];
 
-                /**
-                 * Si estatus es false, mostrará el error automáticamente.
-                 * Si estatus es true, ejecutará el callback para asignar los datos.
-                 */
                 Validador.procesarRespuesta(respuesta, (res) => {
                     registros = res.datos || res.data || [];
                 });
@@ -80,10 +155,11 @@ const Tablas = {
                 </div>
             `,
             columnDefaults: {
-                tooltip: true, // Muestra tooltip en las celdas si el texto es muy largo
-                headerTooltip: true // Muestra tooltip en los encabezados
+                tooltip: (e, cell) => Tablas.tooltipCelda(e, cell),
+                headerTooltip: true
             },
-            ...opciones
+            ...opciones,
+            columns: Tablas.prepararColumnas(opciones.columns || columnas)
         };
 
         let contenedorHtml = typeof idContenedor === "string" ? document.getElementById(idContenedor) : idContenedor;
@@ -101,9 +177,7 @@ const Tablas = {
             }
         });
 
-        // Detección automática de búsqueda
         if (typeof Notificaciones !== 'undefined') {
-            // Mandamos la columnaBusqueda (si no existe, llegará como undefined y Notificaciones hará el auto-descubrimiento)
             Notificaciones.resaltarEnTabulator(tabla, opciones.columnaBusqueda);
         }
 
@@ -115,14 +189,13 @@ const Tablas = {
      */
     cargarTabuladorEstatico(idContenedor, data, columnas, opciones = {}) {
         const config = {
-            data: data, // Inyecta los datos directamente, sin hacer petición AJAX
+            data: data,
             layout: "fitColumns",
             pagination: true,
-            paginationSize: opciones.paginaSize || 5, // Por defecto 5 para vistas previas
+            paginationSize: opciones.paginaSize || 5,
             paginationSizeSelector: [5, 10, 20],
             columns: columnas,
             
-            // Reutilizamos el idioma español
             locale: "es",
             langs: {
                 "es": {
@@ -141,7 +214,6 @@ const Tablas = {
                 }
             },
             
-            // Reutilizamos el contador de registros
             paginationCounter: function(pageSize, currentRow, currentPage, totalRows, totalPages) {
                 if (totalRows === 0) return "Mostrando registros del 0 al 0 de un total de 0 registros";
                 let startRow = currentRow;
@@ -158,7 +230,6 @@ const Tablas = {
                 </div>
             `,
             
-            // Reutilizamos el formateador responsivo de Bootstrap
             responsiveLayout: "collapse",
             responsiveLayoutCollapseFormatter: function(data) {
                 if (!data || data.length === 0) return ""; 
@@ -184,7 +255,12 @@ const Tablas = {
             rowFormatter: function(row){
                 row.getElement().style.padding = "5px 0";
             },
-            ...opciones
+            columnDefaults: {
+                tooltip: (e, cell) => Tablas.tooltipCelda(e, cell),
+                headerTooltip: true
+            },
+            ...opciones,
+            columns: Tablas.prepararColumnas(opciones.columns || columnas)
         };
 
         let contenedorHtml = typeof idContenedor === "string" ? document.getElementById(idContenedor) : idContenedor;
@@ -203,7 +279,6 @@ const Tablas = {
         return tabla;
     },
 
-    // Actualiza esta función en tu Helper de Tablas
     inicializarBuscadorGlobal(tablaInstancia, idInput, columnasFiltro, filtroPersonalizado = null) {
         const inputBusqueda = document.getElementById(idInput);
         const btnLimpiar = document.getElementById("btn_limpiar_busqueda");
@@ -211,21 +286,26 @@ const Tablas = {
 
         if (!inputBusqueda) return; 
 
+        const normalizarTexto = (texto) => String(texto)
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "");
+
         let timeoutBusqueda;
 
         inputBusqueda.addEventListener("input", function(e) {
             clearTimeout(timeoutBusqueda);
-            let valor = e.target.value.trim().toLowerCase(); // Aseguramos minúsculas aquí
+            let valor = e.target.value.trim().toLowerCase();
 
             // Lógica visual
             if (valor.length > 0) {
                 btnLimpiar?.classList.remove("d-none");
                 iconoBusqueda?.classList.add("text-primary");
-                inputBusqueda.classList.replace("rounded-end","border-end-0");
+                inputBusqueda.classList.replace("rounded-end", "border-end-0");
             } else {
                 btnLimpiar?.classList.add("d-none");
                 iconoBusqueda?.classList.remove("text-primary");
-                inputBusqueda.classList.replace("border-end-0","rounded-end");
+                inputBusqueda.classList.replace("border-end-0", "rounded-end");
             }
 
             // Lógica de búsqueda (Debounce)
@@ -234,16 +314,19 @@ const Tablas = {
                     tablaInstancia.clearFilter();
                 } else {
                     if (filtroPersonalizado && typeof filtroPersonalizado === 'function') {
-                        // Si el módulo envió una función propia, la usamos
                         tablaInstancia.setFilter(function(data) {
                             return filtroPersonalizado(data, valor);
                         });
                     } else {
-                        // Si no, usamos el comportamiento por defecto (automático)
-                        let filtros = columnasFiltro
-                            .filter(col => col.field) 
-                            .map(col => ({ field: col.field, type: "like", value: valor }));
-                        tablaInstancia.setFilter([filtros]);
+                        const terminoNormalizado = normalizarTexto(valor);
+                        const columnasBuscables = columnasFiltro.filter(col => col.field);
+
+                        tablaInstancia.setFilter(function(data) {
+                            return columnasBuscables.some(col => {
+                                const textoCompleto = Tablas.obtenerTextoFormateadoColumna(col, data);
+                                return normalizarTexto(textoCompleto).includes(terminoNormalizado);
+                            });
+                        });
                     }
                 }
             }, 300); 
@@ -256,6 +339,13 @@ const Tablas = {
                 inputBusqueda.focus();
             });
         }
-    }
-
+    },
+    prepararColumnas(columnas = []) {
+        return columnas.map(col => {
+            if (!col.field && col.tooltip === undefined) {
+                return { ...col, tooltip: false };
+            }
+            return col;
+        });
+    },
 };

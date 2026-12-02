@@ -518,6 +518,7 @@ class Gastos extends Conexion
                             g.concepto_id,
                             g.proveedor_id,
                             g.activo,
+                            g.tasa_dolar,
                             p.nombre_proveedor,
                             cg.nombre_concepto,
                             tg.clasificacion,
@@ -653,6 +654,7 @@ class Gastos extends Conexion
                     p.nombre_proveedor as proveedor, 
                     cg.nombre_concepto as concepto,
                     tg.nombre_tipo_gasto as tipo,
+                    tg.clasificacion,
                     EXISTS (SELECT 1 FROM reposiciones r WHERE r.gasto_id = g.id_gasto) AS es_reposicion,
                     SUBSTRING_INDEX(GROUP_CONCAT(dg.metodo_pago ORDER BY dg.fecha DESC SEPARATOR ','), ',', 1) as metodo_pago_predominante
                 FROM gastos g
@@ -692,4 +694,24 @@ class Gastos extends Conexion
         $stmt->execute();
         return $stmt->fetchColumn();
     }
+
+    /**
+     * Referencias registradas en los últimos N meses
+     */
+    public function obtenerReferenciasRecientes(int $meses = 24): array
+    {
+        $sql = "SELECT DISTINCT eb.referencia
+                FROM egresos_bancarios eb
+                INNER JOIN detalles_gastos dg ON eb.detalle_gasto_id = dg.id_detalle_gasto
+                INNER JOIN gastos g           ON dg.gasto_id          = g.id_gasto
+                WHERE g.activo = 1
+                  AND eb.referencia IS NOT NULL
+                  AND eb.referencia <> ''
+                  AND dg.fecha >= DATE_SUB(CURDATE(), INTERVAL :meses MONTH)";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->bindValue(':meses', $meses, PDO::PARAM_INT);
+        $stmt->execute();
+        return array_values(array_filter($stmt->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
 }

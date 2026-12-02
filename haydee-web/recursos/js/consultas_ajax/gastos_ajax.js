@@ -16,6 +16,9 @@ const plantillaDetalle = document.getElementById("plantilla-detalle-gasto");
 
 let tasa_dolar_activa = parseFloat(localStorage.getItem("tasa_dolar") || 1).toFixed(2);
 
+let ocrDataActualGasto = null;
+let comprobanteHashGasto = null;
+
 // INICIALIZACIÓN
 document.addEventListener('DOMContentLoaded', () => {
     consultar();
@@ -26,9 +29,22 @@ document.addEventListener('DOMContentLoaded', () => {
     // Reset del modal al cerrarse
     document.getElementById("modal_gastos")?.addEventListener("hide.bs.modal", resetModalGasto);
 
-    document.getElementById("modal_vista_previa_detalles")?.addEventListener("hide.bs.modal", e=>{
-        document.getElementById('vista_imagen_detalles').style = "max-height: 300px;";
-        document.getElementById('mensaje_error_imagen_detalles').classList.add('d-none')
+    document.getElementById("modal_vista_previa_detalles")?.addEventListener("hide.bs.modal", () => {
+        const imgEl = document.getElementById('vista_imagen_detalles');
+        if (imgEl) {
+            imgEl.removeAttribute('src');
+            imgEl.classList.add('d-none');
+        }
+        document.getElementById('mensaje_error_imagen_detalles')?.classList.add('d-none');
+        document.getElementById('sin_imagen_detalles')?.classList.add('d-none');
+        document.getElementById('btn_abrir_imagen_detalles')?.classList.add('d-none');
+    });
+
+    document.getElementById('ocr_confirmar_alertas')?.addEventListener('change', function () {
+        sincronizarEstadoBotonGasto();
+    });
+    document.getElementById('ocr_confirmar_alertas')?.addEventListener('input', function () {
+        sincronizarEstadoBotonGasto();
     });
 
     contenedorDetalles.addEventListener("change", (e) => {
@@ -157,6 +173,10 @@ function recolectarDatosFormulario() {
     if (idGasto) formData.append('id_gasto', idGasto);
     formData.append('operacion', idGasto ? 'modificar' : 'registrar');
 
+    if (!idGasto && comprobanteHashGasto) {
+        formData.append('comprobante_hash', comprobanteHashGasto);
+    }
+
     return formData;
 }
 
@@ -164,6 +184,7 @@ function recolectarDatosFormulario() {
  * Registra un nuevo gasto
  */
 async function registrar() {
+    if (!verificarCheckboxObligatorioGasto()) return;
     const formData = recolectarDatosFormulario();
     formData.append('operacion', 'registrar_gasto');
 
@@ -178,6 +199,7 @@ async function registrar() {
  * Prepara el formulario para edición cargando los datos del gasto
  */
 async function prepararFormulario(id) {
+    limpiarAnalisisOCRGastos();
     const datos = new FormData();
     datos.append('id_gasto', id);
     datos.append('operacion', 'consultar_gasto');
@@ -262,6 +284,7 @@ async function prepararFormulario(id) {
  * Modifica un gasto existente
  */
 async function modificar(id) {
+    if (!verificarCheckboxObligatorioGasto()) return;
     const formData = recolectarDatosFormulario();
     formData.append('id_gasto', id);
     formData.append('operacion', 'modificar_gasto');
@@ -372,16 +395,54 @@ async function mostrarVistaPreviaDetalle(idDetalle) {
         const det = respuestaServidor.datos;
 
         document.getElementById('vista_fecha_detalles').textContent = FormatoFechas.formatoUsuario(det.fecha);
-        document.getElementById('vista_monto_detalles').textContent = formatearMontoConMoneda(det.monto, det);
-        document.getElementById('vista_metodo_pago_detalles').textContent = det.metodo_pago || '';
-        document.getElementById('vista_nombre_cuenta_detalles').textContent = det.nombre_cuenta || 'No hay cuenta registrada';
-        document.getElementById('vista_referencia_detalles').textContent = det.referencia || 'No hay referencia';
+        document.getElementById('vista_monto_detalles').innerHTML = formatearMontoConMoneda(det.monto, det);
 
-        const img = det.imagen ? `recursos/img/gastos/${det.imagen}` : '';
-        document.getElementById('vista_imagen_detalles').src = img;
+        // Badge suave para el método de pago usando tu componente existente
+        const configMetodo = obtenerConfigMetodoPago(det.metodo_pago);
+        document.getElementById('vista_metodo_pago_detalles').innerHTML =
+            ComponentesUI.crearSoftBadge(configMetodo.color, configMetodo.icono, configMetodo.texto);
+
+        document.getElementById('vista_nombre_cuenta_detalles').textContent = det.nombre_cuenta || 'No aplica / Sin cuenta';
+        document.getElementById('vista_referencia_detalles').textContent = det.referencia || 'No aplica';
+
+        const imgEl = document.getElementById('vista_imagen_detalles');
+        const sinImgEl = document.getElementById('sin_imagen_detalles');
+        const errorImgEl = document.getElementById('mensaje_error_imagen_detalles');
+        const btnAmpliar = document.getElementById('btn_abrir_imagen_detalles');
+
+        // Reiniciar estados de vista previa
+        errorImgEl.classList.add('d-none');
+        sinImgEl.classList.add('d-none');
+        btnAmpliar.classList.add('d-none');
+
+        if (det.imagen) {
+            const rutaImg = `recursos/img/gastos/${det.imagen}`;
+            imgEl.src = rutaImg;
+            imgEl.classList.remove('d-none');
+            btnAmpliar.href = rutaImg;
+            btnAmpliar.classList.remove('d-none');
+        } else {
+            imgEl.removeAttribute('src');
+            imgEl.classList.add('d-none');
+            sinImgEl.classList.remove('d-none');
+        }
 
         modalVistaPreviaDetalles.show();
     });
+}
+
+function obtenerConfigMetodoPago(metodo) {
+    const val = (metodo || '').toUpperCase();
+    if (val === 'TRANSFERENCIA') {
+        return { color: 'primary', icono: 'bi-bank', texto: 'Transferencia' };
+    }
+    if (val === 'PAGO MOVIL' || val === 'PAGO MÓVIL') {
+        return { color: 'info', icono: 'bi-phone', texto: 'Pago Móvil' };
+    }
+    if (val === 'EFECTIVO') {
+        return { color: 'success', icono: 'bi-cash', texto: 'Efectivo' };
+    }
+    return { color: 'secondary', icono: 'bi-wallet2', texto: metodo || 'No especificado' };
 }
 
 // ELIMINACIÓN
@@ -410,66 +471,123 @@ async function eliminar(id) {
  */
 async function ejecutarLecturaOCR(inputImagen) {
     const bloque = inputImagen.closest('.detalle-gasto');
-    const inputMonto = bloque.querySelector('.monto');
-    const inputRef = bloque.querySelector('.referencia');
+    if (!bloque) return;
+
+    const inputMonto   = bloque.querySelector('.monto');
+    const inputRef     = bloque.querySelector('.referencia');
     const selectCuenta = bloque.querySelector('.cuenta');
-    const inputFecha = bloque.querySelector('.fecha_detalle');
+    const inputFecha   = bloque.querySelector('.fecha_detalle');
 
     inputMonto.disabled = true;
     inputRef.disabled = true;
-    selectCuenta.disabled = true;
-    inputFecha.disabled = true; 
+    if (selectCuenta) selectCuenta.disabled = true;
+    if (inputFecha) inputFecha.disabled = true;
+
+    // Limpiar estado OCR previo (por si el nuevo scan falla)
+    limpiarAnalisisOCRGastos();
 
     Notificaciones.mostrarToast('info', 'Analizando comprobante', 'Extrayendo datos con Inteligencia Artificial...');
 
-    let formData = new FormData();
-    formData.append("validar", "escanear_comprobante"); 
-    formData.append("comprobante", inputImagen.files[0]);
+    const formData = new FormData();
+    formData.append('validar', 'escanear_comprobante');
+    formData.append('comprobante', inputImagen.files[0]);
 
     try {
-        let data = await Peticiones.enviar(formData, "", false);
-
+        const data = await Peticiones.enviar(formData, '', false);
         if (data.silencioso) return;
 
         if (data.estatus) {
-            Notificaciones.mostrarToast('success', '¡Comprobante leído!', 'Campos autocompletados con alta precisión.');
-            
+            Notificaciones.mostrarToast('success', '¡Comprobante leído!',
+                data.mensaje || 'Campos autocompletados con alta precisión.');
+
             if (data.monto) {
                 inputMonto.value = data.monto;
-                inputMonto.dispatchEvent(new Event('input', { bubbles: true })); 
+                inputMonto.dispatchEvent(new Event('input', { bubbles: true }));
             }
             if (data.referencia) {
                 inputRef.value = data.referencia;
-                inputRef.dispatchEvent(new Event('keyup', { bubbles: true }));
+                inputRef.dispatchEvent(new Event('keyup',  { bubbles: true }));
+                inputRef.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            if (data.fecha) {
+            if (data.fecha && inputFecha) {
                 inputFecha.value = data.fecha;
                 inputFecha.dispatchEvent(new Event('change', { bubbles: true }));
             }
-            if (data.banco) {
-                Array.from(selectCuenta.options).forEach(opt => {
-                    if (opt.dataset.codigo === data.banco) {
-                        selectCuenta.value = opt.value;
+
+            // Cuenta: preferir cuenta_id directa (OCR resuelve la única activa),
+            // fallback por código de banco
+            if (selectCuenta) {
+                if (data.cuenta_id) {
+                    const existe = selectCuenta.querySelector(`option[value="${data.cuenta_id}"]`);
+                    if (existe) {
+                        selectCuenta.value = data.cuenta_id;
+                        selectCuenta.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                } else if (data.banco) {
+                    Array.from(selectCuenta.options).forEach(opt => {
+                        if (opt.dataset.codigo === data.banco) selectCuenta.value = opt.value;
+                    });
+                    selectCuenta.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+
+            renderizarAnalisisOCRGastos(data, bloque);
+
+            // Desbloqueo al corregir la referencia
+            if (!bloque.dataset.ocrRefWatch) {
+                bloque.dataset.ocrRefWatch = '1';
+                inputRef.addEventListener('input', function () {
+                    if (botonFormulario?.dataset.ocrBlocked === 'true') {
+                        const refOcr = String(ocrDataActualGasto?.datos?.numero_referencia ?? '').trim();
+                        if (this.value.trim() !== refOcr) {
+                            delete botonFormulario.dataset.ocrBlocked;
+                            EstadoInputs.limpiar(this);
+                            sincronizarEstadoBotonGasto();
+                        }
                     }
                 });
-                selectCuenta.dispatchEvent(new Event('change', { bubbles: true }));
             }
 
         } else {
             Notificaciones.mostrarToast('warning', 'Revisión manual sugerida', data.mensaje);
             if (data.monto) inputMonto.value = data.monto;
             if (data.referencia) inputRef.value = data.referencia;
-            if (data.fecha) inputFecha.value = data.fecha;
+            if (data.fecha && inputFecha) inputFecha.value = data.fecha;
         }
     } catch (error) {
-        console.error("Fallo al procesar el OCR en gastos:", error);
+        console.error('Fallo al procesar el OCR en gastos:', error);
         Notificaciones.mostrarToast('error', 'Error del Sistema', 'No se pudo contactar con el servicio OCR.');
     } finally {
-        // Desbloqueo de UI
         inputMonto.disabled = false;
         inputRef.disabled = false;
-        selectCuenta.disabled = false;
-        inputFecha.disabled = false; 
+        if (selectCuenta) selectCuenta.disabled = false;
+        if (inputFecha) inputFecha.disabled = false;
+    }
+}
+
+/**
+ * Recalcula el estado del botón desde el DOM
+ */
+function sincronizarEstadoBotonGasto() {
+    if (!botonFormulario) return;
+
+    // Hard-block por referencia duplicada
+    if (botonFormulario.dataset.ocrBlocked === 'true') {
+        botonFormulario.disabled = true;
+        return;
+    }
+
+    const chkCont = document.getElementById('ocr_checkbox_container');
+    const chk     = document.getElementById('ocr_confirmar_alertas');
+
+    const checkboxVisible = chkCont
+        && !chkCont.classList.contains('d-none')
+        && !chkCont.closest('.d-none');
+
+    if (checkboxVisible && chk && !chk.checked) {
+        botonFormulario.disabled = true;
+    } else {
+        botonFormulario.disabled = false;
     }
 }
 
@@ -585,14 +703,13 @@ function resetModalGasto() {
     document.getElementById('titulo_modal').textContent = 'Registrar Gasto';
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-cart-check");
 
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
+
     // Eliminar bloques de detalle extras, dejando solo uno
     const bloques = contenedorDetalles.querySelectorAll('.detalle-gasto');
     bloques.forEach((bloque, index) => {
         if (index > 0) bloque.remove();
     });
-
-    formulario.querySelectorAll('.is-valid').forEach(input => input.classList.remove('is-valid'));
-    formulario.querySelectorAll('.is-invalid').forEach(input => input.classList.remove('is-invalid'));
 
     // Limpiar el primer bloque
     const primerBloque = contenedorDetalles.querySelector('.detalle-gasto');
@@ -618,6 +735,7 @@ function resetModalGasto() {
     document.getElementById("clasificacion").value = '';
 
     id_modificar = null;
+    limpiarAnalisisOCRGastos();
 }
 
 function formatearMontoConMoneda(monto, row) {
@@ -665,9 +783,196 @@ function obtenerConfigClasificacionGasto(valor) {
     };
 }
 
-// ============================================================
+function limpiarAnalisisOCRGastos() {
+    ocrDataActualGasto = null;
+    comprobanteHashGasto = null;
+
+    ['ocr_analisis_panel','ocr_banner_confianza','ocr_analisis_fraude',
+     'ocr_alertas_container','ocr_checkbox_container','ocr_advertencias_container']
+        .forEach(id => document.getElementById(id)?.classList.add('d-none'));
+
+    const chk = document.getElementById('ocr_confirmar_alertas');
+    if (chk) chk.checked = false;
+
+    if (botonFormulario) {
+        delete botonFormulario.dataset.ocrBlocked;
+    }
+    sincronizarEstadoBotonGasto();
+}
+
+function renderizarAnalisisOCRGastos(data, bloque = null) {
+    const panel = document.getElementById('ocr_analisis_panel');
+    if (!panel) return;
+
+    ocrDataActualGasto = data;
+    comprobanteHashGasto = data.imagen_hash || null;
+
+    let visible = false;
+
+    // Banner baja confianza
+    const banner = document.getElementById('ocr_banner_confianza');
+    if (data.requiere_revision_manual === true && data.metadatos?.confianza != null) {
+        document.getElementById('ocr_banner_confianza_texto').textContent =
+            `OCR con baja confianza (${data.metadatos.confianza}%) — revisar manualmente los datos extraídos.`;
+        banner.classList.remove('d-none');
+        visible = true;
+    } else {
+        banner.classList.add('d-none');
+    }
+
+    // Hard-block por referencia duplicada
+    const alertasArr = Array.isArray(data?.analisis_fraude?.alertas) ? data.analisis_fraude.alertas : [];
+    const alertaRefDuplicada = alertasArr.find(a => a.codigo === 'REFERENCIA_DUPLICADA');
+
+    if (alertaRefDuplicada && bloque) {
+        const refInput = bloque.querySelector('.referencia');
+        if (refInput) {
+            EstadoInputs.marcarError(refInput,
+                alertaRefDuplicada.mensaje || 'Esta referencia ya existe en otro gasto.');
+        }
+        if (botonFormulario) {
+            botonFormulario.dataset.ocrBlocked = 'true';
+        }
+    } else if (botonFormulario) {
+        delete botonFormulario.dataset.ocrBlocked;
+    }
+
+    // Bloque de fraude (solo si es RELEVANTE)
+    const fraude = data.analisis_fraude;
+    const bloqueFraude = document.getElementById('ocr_analisis_fraude');
+
+    if (fraude && typeof fraude === 'object') {
+        const nivel     = (fraude.nivel_riesgo || 'BAJO').toUpperCase();
+        const score     = Math.max(0, Math.min(100, parseInt(fraude.score_riesgo, 10) || 0));
+        const esSosp    = fraude.es_sospechoso === true;
+
+        // ¿Vale la pena mostrar el card de fraude?
+        const fraudeRelevante = esSosp
+            || alertasArr.length > 0
+            || nivel !== 'BAJO'
+            || score >= 20;
+
+        if (fraudeRelevante) {
+            bloqueFraude.classList.remove('d-none');
+            visible = true;
+
+            const colorMap = { BAJO: 'success', MEDIO: 'warning', ALTO: 'danger' };
+            const iconMap  = {
+                BAJO:  'bi-shield-check',
+                MEDIO: 'bi-exclamation-triangle-fill',
+                ALTO:  'bi-exclamation-octagon-fill'
+            };
+            const color = colorMap[nivel] || 'secondary';
+            const icono = iconMap[nivel]  || 'bi-shield';
+
+            document.getElementById('ocr_riesgo_badge').innerHTML =
+                ComponentesUI.crearSoftBadge(color, `bi ${icono}`, `Riesgo ${nivel}`);
+
+            const bar = document.getElementById('ocr_riesgo_progress');
+            document.getElementById('ocr_riesgo_score').textContent = `${score}%`;
+            bar.style.width = `${score}%`;
+            bar.className = `progress-bar bg-${color}`;
+
+            // Alertas
+            const alertas = [...alertasArr];
+            const ord = { ALTA: 0, MEDIA: 1, BAJA: 2 };
+            alertas.sort((a, b) => (ord[a.severidad] ?? 3) - (ord[b.severidad] ?? 3));
+
+            const alertasCont = document.getElementById('ocr_alertas_container');
+            const lista = document.getElementById('ocr_alertas_list');
+            lista.innerHTML = '';
+
+            if (alertas.length > 0) {
+                const sevCfg = {
+                    ALTA:  { color: 'danger',  icon: 'bi-exclamation-octagon-fill' },
+                    MEDIA: { color: 'warning', icon: 'bi-exclamation-triangle-fill' },
+                    BAJA:  { color: 'info',    icon: 'bi-info-circle-fill' }
+                };
+                alertas.forEach(a => {
+                    const sev = (a.severidad || 'BAJA').toUpperCase();
+                    const cfg = sevCfg[sev] || sevCfg.BAJA;
+                    const li = document.createElement('li');
+                    li.className = 'mb-2 d-flex align-items-start';
+                    li.innerHTML = `
+                        <i class="bi ${cfg.icon} text-${cfg.color} me-2 mt-1"></i>
+                        <div>
+                            <span class="badge badge-soft-${cfg.color} me-1" style="font-size:.7rem;">${sev}</span>
+                            <span class="text-body-emphasis small">${a.mensaje || a.codigo || ''}</span>
+                        </div>`;
+                    lista.appendChild(li);
+                });
+                alertasCont.classList.remove('d-none');
+            } else {
+                alertasCont.classList.add('d-none');
+            }
+
+            // Checkbox
+            const chkCont = document.getElementById('ocr_checkbox_container');
+            const chk     = document.getElementById('ocr_confirmar_alertas');
+            if (esSosp) {
+                chkCont.classList.remove('d-none');
+                chk.checked = false;
+            } else {
+                chkCont.classList.add('d-none');
+                chk.checked = false;
+            }
+        } else {
+            // Fraude BAJO sin alertas → ocultar card, no cuenta como "visible"
+            bloqueFraude.classList.add('d-none');
+            const chkCont = document.getElementById('ocr_checkbox_container');
+            if (chkCont) chkCont.classList.add('d-none');
+            const chk = document.getElementById('ocr_confirmar_alertas');
+            if (chk) chk.checked = false;
+        }
+    } else {
+        bloqueFraude.classList.add('d-none');
+        const chkCont = document.getElementById('ocr_checkbox_container');
+        if (chkCont) chkCont.classList.add('d-none');
+        const chk = document.getElementById('ocr_confirmar_alertas');
+        if (chk) chk.checked = false;
+    }
+
+    // Advertencias
+    const advs = Array.isArray(data.advertencias) ? data.advertencias : [];
+    const advCont = document.getElementById('ocr_advertencias_container');
+    const advList = document.getElementById('ocr_advertencias_list');
+    advList.innerHTML = '';
+
+    if (advs.length > 0) {
+        advs.forEach(a => {
+            const li = document.createElement('li');
+            li.className = 'mb-1 d-flex align-items-start';
+            li.innerHTML = `<i class="bi bi-info-circle text-body-secondary me-2 mt-1"></i><span>${a}</span>`;
+            advList.appendChild(li);
+        });
+        advCont.classList.remove('d-none');
+        visible = true;
+    } else {
+        advCont.classList.add('d-none');
+    }
+
+    // Visibilidad del panel + estado del botón
+    panel.classList.toggle('d-none', !visible);
+    sincronizarEstadoBotonGasto();
+}
+
+function verificarCheckboxObligatorioGasto() {
+    if (botonFormulario?.dataset.ocrBlocked === 'true') {
+        Alertas.mostrar('error', 'Referencia duplicada',
+            'La referencia detectada ya existe en otro gasto. Corrija el número de referencia antes de registrar.');
+        return false;
+    }
+    const cont = document.getElementById('ocr_checkbox_container');
+    const chk  = document.getElementById('ocr_confirmar_alertas');
+    if (cont && !cont.classList.contains('d-none') && chk && !chk.checked) {
+        Alertas.mostrar('warning', 'Confirmación requerida',
+            'Debe revisar y confirmar las alertas de seguridad antes de registrar el gasto.');
+        return false;
+    }
+    return true;
+}
+
 // MÓDULO DE AYUDA INTERACTIVA
-// ============================================================
 document.addEventListener('DOMContentLoaded', () => {
     const stepsPrincipal = [
             { element: '.page-header', popover: { title: 'Módulo de Gastos', description: 'Bienvenido. Desde aquí puedes gestionar y controlar todas las salidas de dinero.', side: "bottom", align: 'start' } },

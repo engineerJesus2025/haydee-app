@@ -43,18 +43,24 @@ class Mensualidad extends Conexion
                 'min' => self::ANIO_MINIMO_PERMITIDO,
                 'max' => self::ANIO_MAXIMO_PERMITIDO
             ],
+            'monto' => [
+                'regex' => '/^\d+(\.\d{1,2})?$/',
+                'min' => 0.01
+            ],
             'tasa_dolar' => [
                 'regex' => '/^\d+(\.\d{1,4})?$/',
-                'min' => 0
+                'min' => 0.01
             ],
             'porcentaje_interes' => [
                 'regex' => '/^\d+(\.\d{1,2})?$/',
                 'min' => 0,
+                'max' => 100,
                 'opcional' => true
             ],
             'limite_mensualidad' => [
                 'regex' => '/^\d+$/',
                 'min' => 0,
+                'max' => 31,
                 'opcional' => true
             ],
             'apartamento_id' => [
@@ -70,9 +76,9 @@ class Mensualidad extends Conexion
         $configPorOperacion = [
             'consultarPorMeses' => [
                 'metodo_http' => ['GET'],
-                'campos' => [] 
+                'campos' => []
             ],
-            'verificarMeses' => [
+            'verificar_meses' => [
                 'metodo_http' => ['GET'],
                 'campos' => []
             ],
@@ -84,7 +90,7 @@ class Mensualidad extends Conexion
                 'metodo_http' => ['GET'],
                 'campos' => []
             ],
-            'consultar_tasa_dolar_mensualidades' => [
+            'consultar_tasa_dolar' => [
                 'metodo_http' => ['GET'],
                 'campos' => ['mes', 'anio']
             ],
@@ -112,15 +118,15 @@ class Mensualidad extends Conexion
                 'metodo_http' => ['GET'],
                 'campos' => []
             ],
-            'registrar' => [
+            'registrar_mensualidad' => [
                 'metodo_http' => ['POST'],
                 'campos' => ['mes', 'anio', 'tasa_dolar', 'porcentaje_interes', 'limite_mensualidad']
             ],
-            'modificar' => [
+            'modificar_mensualidad' => [
                 'metodo_http' => ['PUT', 'POST'],
                 'campos' => ['periodo_id', 'tasa_dolar', 'porcentaje_interes', 'limite_mensualidad']
             ],
-            'eliminar' => [
+            'eliminar_mensualidad' => [
                 'metodo_http' => ['DELETE', 'POST'],
                 'campos' => ['periodo_id']
             ]
@@ -839,7 +845,12 @@ class Mensualidad extends Conexion
 
         $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
         $stmt->execute($params);
-        return ['estatus' => true, 'datos' => $stmt->fetch(PDO::FETCH_ASSOC)];
+
+        $datos = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        $datos['tasa_actual'] = GestorTasa::obtener();
+
+        return ['estatus' => true, 'datos' => $datos];
     }
 
     // Para bitacora

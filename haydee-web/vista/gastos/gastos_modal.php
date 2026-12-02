@@ -204,6 +204,10 @@
                                 </button>
                             </div>
                         </div>
+                        <?php 
+                            $mostrarCandidatos = false;
+                            require ROOT_PATH . '/vista/componentes/panel_analisis_ocr.php';
+                        ?>
                     </div>
                 </form>
             </div>

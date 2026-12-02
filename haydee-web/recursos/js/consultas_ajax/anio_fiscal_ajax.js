@@ -220,7 +220,7 @@ function obtenerConfigEstadoAnio(estado) {
 // EVENTOS DEL MODAL
 document.getElementById('modal_anio_fiscal').addEventListener('hide.bs.modal', () => {
     form.reset();
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
     document.getElementById('titulo_modal').textContent = 'Registrar Año Fiscal';
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-calendar3");
     // document.querySelector('#boton_formulario').textContent = 'Guardar';

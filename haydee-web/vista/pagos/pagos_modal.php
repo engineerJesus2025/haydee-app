@@ -176,6 +176,11 @@
                         </div>
                     </div>
 
+                    <?php 
+                        $mostrarCandidatos = true;
+                        require ROOT_PATH . '/vista/componentes/panel_analisis_ocr.php';
+                    ?>
+
                     <div class="row m-3">
                         <?php if (!$esPropietario): ?>
                             <div class="col-lg-4 mb-3">

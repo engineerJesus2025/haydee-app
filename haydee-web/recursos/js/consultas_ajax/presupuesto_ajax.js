@@ -40,7 +40,7 @@ function resetModal() {
         if (input.id !== "cuota_reserva") input.value = 0;
     });
     document.querySelectorAll("[type='checkbox']").forEach(chk => chk.checked = false);
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 
     tasa_dolar = parseFloat(localStorage.getItem("tasa_dolar") || 1).toFixed(2);
 }

@@ -46,8 +46,7 @@ document.querySelector("#modal_cartelera")?.addEventListener("hide.bs.modal", ()
     const inputOculto = formulario_usar.querySelector("input[name='eliminar_imagen']");
     if (inputOculto) inputOculto.remove();
 
-    document.querySelectorAll('.is-valid').forEach(input => input.classList.remove('is-valid'));
-    document.querySelectorAll('.is-invalid').forEach(input => input.classList.remove('is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 });
 
 

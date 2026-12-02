@@ -15,6 +15,7 @@ use haydee\servicios\GestorAuditoria;
 use haydee\servicios\GestorNotificaciones;
 use haydee\servicios\GestorTasa;
 use haydee\servicios\EscanerComprobantes;
+use haydee\servicios\GestorComprobantesOCR;
 use haydee\excepciones\HaydeeException;
 use haydee\excepciones\ValidacionException;
 use haydee\excepciones\SeguridadException;
@@ -203,6 +204,33 @@ switch ($operacion) {
             $auditor->registrarAuditoria(Accion::REGISTRAR);
 
             $id_nuevo_pago = $respuesta['id'] ?? $respuesta['lastId'] ?? null;
+
+            $hashes = $datosPeticion['imagen_hash'] ?? ($_POST['imagen_hash'] ?? []);
+            $hashPrincipal = is_array($hashes) ? ($hashes[0] ?? null) : $hashes;
+
+            // persistencia OCR post-pago
+            if ($id_nuevo_pago && $hashPrincipal) {
+                $adminId = (int) ($_SESSION['id_usuario']?? 0);
+                try {
+                    $datosConfirmados = GestorComprobantesOCR::extraerConfirmadosDesdeDetalles(
+                        $detalles[0] ?? [],
+                        $_POST,
+                        'pago'
+                    );
+                    GestorComprobantesOCR::persistirConfirmado(
+                        'pago',
+                        (int) $id_nuevo_pago,
+                        (string) $hashPrincipal,
+                        $datosConfirmados,
+                        $adminId,
+                    );
+                } catch (\Throwable $e) {
+                    // No re-lanzar. Solo log.
+                    error_log("GestorComprobantesOCR: persistencia falló tras pago {$id_nuevo_pago}: "
+                              . $e->getMessage());
+                }
+            }
+
             if ($id_nuevo_pago) {
                 GestorNotificaciones::notificarAdmins(
                     "Nuevo Pago Registrado",
@@ -217,10 +245,6 @@ switch ($operacion) {
 
     // ==================== MODIFICAR ====================
     case 'modificar_pago':
-        if ($esPropietario) {
-            throw new SeguridadException('Acción no autorizada para residentes.', HttpCodigo::PROHIBIDO->value);
-        }
-
         $auditor->capturarDatosAnteriores('consultar_pago');
         $respuesta = $pagos->realizar_consulta('modificar_pago');
 
@@ -240,8 +264,6 @@ switch ($operacion) {
         break;
 
     case 'eliminar_pago':
-        if ($esPropietario) throw new SeguridadException('Acción no autorizada para residentes.', HttpCodigo::PROHIBIDO->value);
-
         $auditor->capturarDatosAnteriores('consultar_cabecera_pago');
         $respuesta = $pagos->realizar_consulta('eliminar_pago');
         if ($respuesta['estatus']) {
@@ -250,7 +272,22 @@ switch ($operacion) {
         break;
 
     case 'escanear_comprobante':
-        $respuesta = EscanerComprobantes::procesarPeticion($_FILES['comprobante'] ?? null);
+        $aptId  = !empty($datosPeticion['apartamento_id'])  ? (int) $datosPeticion['apartamento_id']  : null;
+        $mensId = !empty($datosPeticion['mensualidad_id']) ? (int) $datosPeticion['mensualidad_id'] : null;
+
+        $respuesta = EscanerComprobantes::procesarPeticion(
+            $_FILES['comprobante'] ?? null,
+            $aptId,
+            $mensId
+        );
+        break;
+
+    case 'generar_recibo':
+        $pagos->set_id_pago($datosPeticion['id_pago'] ?? null);
+        $respuesta = $pagos->realizar_consulta('generar_recibo_pago');
+        if ($respuesta['estatus']) {
+            $auditor->registrarAuditoria(Accion::CONSULTAR);
+        }
         break;
 
     default:

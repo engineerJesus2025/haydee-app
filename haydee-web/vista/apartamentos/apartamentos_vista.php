@@ -133,31 +133,88 @@
             </div>
         </div>
     </div>
-    <div class="modal fade" id="modal_vista_previa_habitantes" tabindex="-1" aria-labelledby="modal_vista_previa_label"
-        aria-hidden="true">
-        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog modal-dialog-scrollable-scrollable">
+    <div class="modal fade" id="modal_vista_previa_habitantes" tabindex="-1" aria-labelledby="modal_vista_previa_habitantes_label" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
             <div class="modal-content card shadow-lg">
-                <div class="modal-header bg-primary text-white">
-                    <h5 class="modal-title">Detalles del Habitante y su Apartamento</h5>
+                
+                <div class="modal-header bg-primary text-white border-bottom-0">
+                    <h5 class="modal-title fw-bold" id="modal_vista_previa_habitantes_label">
+                        <i class="bi bi-person-vcard me-2"></i>Detalles del Habitante y su Apartamento
+                    </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
-                <div class="modal-body rounded-bottom ">
-                    <h6>Datos del Habitante</h6>
-                    <p><strong>Nombre:</strong> <span id="vista_nombre"></span></p>
-                    <p><strong>Apellido:</strong> <span id="vista_apellido"></span></p>
-                    <p><strong>Cédula:</strong> <span id="vista_cedula"></span></p>
-                    <p><strong>Teléfono:</strong> <span id="vista_telefono"></span></p>
-                    <p><strong>Correo:</strong> <span id="vista_correo"></span></p>
-                    <p><strong>Fecha de Nacimiento:</strong> <span id="vista_fecha_nacimiento"></span></p>
-                    <p><strong>Sexo:</strong> <span id="vista_sexo"></span></p>
-                    <hr>
-                    <div class="card mb-3 border-0">
+
+                <div class="modal-body rounded-bottom p-4">
+
+                    <!-- Encabezado de Perfil del Habitante -->
+                    <div class="p-3 mb-3 rounded border shadow-sm card-item d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="badge-soft-primary rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px;">
+                                <i class="bi bi-person-fill fs-2"></i>
+                            </div>
+                            <div>
+                                <h5 class="mb-1 fw-bold">
+                                    <span id="vista_nombre">---</span> <span id="vista_apellido"></span>
+                                </h5>
+                                <span class="text-muted small d-inline-flex align-items-center">
+                                    <i class="bi bi-person-badge text-primary me-1"></i>
+                                    Cédula: <strong id="vista_cedula" class="ms-1 font-monospace text-body">---</strong>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="align-self-start align-self-sm-center" id="vista_vinculo"></div>
+                    </div>
+
+                    <!-- Grid de Datos Personales y de Contacto -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-sm-6">
+                            <div class="p-3 rounded border shadow-sm card-item h-100">
+                                <span class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 0.7rem; letter-spacing: 0.5px;">
+                                    <i class="bi bi-telephone text-primary me-1"></i>Teléfono
+                                </span>
+                                <span id="vista_telefono" class="fw-semibold d-block">---</span>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-sm-6">
+                            <div class="p-3 rounded border shadow-sm card-item h-100">
+                                <span class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 0.7rem; letter-spacing: 0.5px;">
+                                    <i class="bi bi-envelope text-primary me-1"></i>Correo Electrónico
+                                </span>
+                                <span id="vista_correo" class="fw-semibold d-block text-break">---</span>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-sm-6">
+                            <div class="p-3 rounded border shadow-sm card-item h-100">
+                                <span class="text-muted text-uppercase fw-bold d-block mb-1" style="font-size: 0.7rem; letter-spacing: 0.5px;">
+                                    <i class="bi bi-calendar-event text-primary me-1"></i>Fecha de Nacimiento
+                                </span>
+                                <span id="vista_fecha_nacimiento" class="fw-semibold d-block">---</span>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-sm-6">
+                            <div class="p-3 rounded border shadow-sm card-item h-100">
+                                <span class="text-muted text-uppercase fw-bold d-block mb-2" style="font-size: 0.7rem; letter-spacing: 0.5px;">
+                                    <i class="bi bi-gender-ambiguous text-primary me-1"></i>Sexo
+                                </span>
+                                <div id="vista_sexo">---</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sección Apartamento Asociado -->
+                    <span class="text-muted text-uppercase fw-bold d-block mb-2" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-building me-1"></i>Inmueble Asociado
+                    </span>
+                    <div class="card border shadow-sm overflow-hidden mb-0">
                         <div class="row g-0">
-                            <div class="col-md-5 text-white p-3 d-flex flex-column justify-content-center align-items-center rounded" style="background-color: rgba(13, 110, 253, 0.83) !important">
+                            <div class="col-md-5 text-white p-3 d-flex flex-column justify-content-center align-items-center" style="background-color: rgba(13, 110, 253, 0.83) !important;">
                                 <i class="bi bi-building fs-1 mb-2"></i>
-                                <h3 class="mb-0 text-center">Apt. <span id="vista_apartamento_nro"></span></h3>
+                                <h3 class="mb-0 text-center">Apt. <span id="vista_apartamento_nro">---</span></h3>
                                 <span class="mt-2 badge bg-light text-primary fs-6 shadow-sm">
-                                    Participación: <span id="vista_apartamento_porcentaje"></span>%
+                                    Participación: <span id="vista_apartamento_porcentaje">0</span>%
                                 </span>
                             </div>
                             
@@ -183,11 +240,11 @@
                         </div>
                     </div>
 
-
                 </div>
-                <div class="modal-footer">
-                    <button class="btn btn-soft-secondary" data-bs-dismiss="modal">
-                        <i class="bi bi-x-circle me-2"></i> Cerrar
+
+                <div class="modal-footer justify-content-end">
+                    <button type="button" class="btn btn-soft-secondary px-4" data-bs-dismiss="modal">
+                        <i class="bi bi-x-circle me-2"></i>Cerrar
                     </button>
                 </div>
             </div>

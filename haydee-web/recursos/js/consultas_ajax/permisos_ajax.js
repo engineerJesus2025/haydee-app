@@ -156,6 +156,7 @@ async function eliminar(id) {
 
 function resetModal() {
     formulario.reset();
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
     botonFormulario.removeAttribute('modificar');
     botonFormulario.removeAttribute('id_modificar');
     document.getElementById('texto_boton_formulario').textContent = 'Guardar Permiso';

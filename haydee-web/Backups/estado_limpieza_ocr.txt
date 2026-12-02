@@ -1,0 +1,23 @@
+========================================================
+REPORTE DE LIMPIEZA OCR - CONDOMINIOS HAYDEE
+========================================================
+ÚLTIMA LIMPIEZA EXITOSA: 2026-12-01 10:16:17
+--------------------------------------------------------
+BITÁCORA (2026-12-01 10:16:17):
+=== LIMPIEZA OCR — 2026-12-01 10:16:17 ===
+Modo: REAL
+Retención staging: 24h
+Purgar huérfanos: SÍ
+
+--- FASE 1: Limpieza de staging ---
+[OK] Sin archivos en staging con edad > 24h.
+
+--- FASE 2: Huérfanos en comprobantes/YYYY/MM/ (archivo sin fila BD) ---
+[OK] Sin imágenes huérfanas > 7d.
+
+--- FASE 3: Huérfanos en BD (fila sin archivo) ---
+[ORPHAN] id=1 hash=7312a5255ee1… path=comprobantes/2026/11/7312a5255ee1e17c327c6426232318d40f144b4010114d8805a9ed13248ec195.jpeg
+[RESUMEN] 1 filas sin archivo.
+[INFO] NO se borran (corpus de entrenamiento). Revisar backup/restore.
+
+=== FIN — 0.02s — OK ===

@@ -44,7 +44,6 @@ $gastos  = new Gastos();
 $auditor = new GestorAuditoria($gastos, Modulo::GESTIONAR_GASTOS);
 
 if ($metodoHttp === 'POST' || $metodoHttp === 'PUT') {
-    $gastos->set_clasificacion($datosPeticion['clasificacion'] ?? null);
     $gastos->set_descripcion_gasto($datosPeticion['descripcion_gasto'] ?? null);
     $gastos->set_presupuesto_id($datosPeticion['presupuesto_id'] ?? null);
     $gastos->set_concepto_id(

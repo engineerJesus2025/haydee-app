@@ -359,7 +359,7 @@ function actualizarSwitchSeleccionarTodo(tr) {
 // Evento al limpiar el modal
 document.getElementById('modal_roles').addEventListener('hide.bs.modal', () => {
     form.reset();
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
     document.getElementById('titulo_modal').textContent = 'Registrar Rol';
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-house-door");
     // document.querySelector('#boton_formulario').textContent = 'Guardar';

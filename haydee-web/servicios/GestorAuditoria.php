@@ -32,12 +32,12 @@ class GestorAuditoria
         if ($respuestaPrevia['estatus'] && !empty($respuestaPrevia['datos'])) {
             $datos = $respuestaPrevia['datos'];
 
-            // 1. Si la BD trajo detalles y el modelo sabe resumir, generamos el resumen previo
+            // Si la BD trajo detalles y el modelo sabe resumir, generamos el resumen previo
             if (method_exists($this->modelo, 'resumirDetalles') && isset($datos['detalles'])) {
                 $datos['resumen_detalles'] = $this->modelo->resumirDetalles($datos['detalles']);
             }
 
-            // 2. Limpiamos (limpiarArreglo se encargará de eliminar 'detalles' crudo)
+            // Limpiamos (limpiarArreglo se encargará de eliminar 'detalles' crudo)
             $this->datosAnteriores = $this->limpiarArreglo($datos);
         }
     }

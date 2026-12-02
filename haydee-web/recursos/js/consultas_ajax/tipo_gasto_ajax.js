@@ -52,8 +52,7 @@ document.querySelector(`#modal_tipo_gasto`).addEventListener("hide.bs.modal", ()
         });
     }
 
-    document.querySelectorAll('.is-valid').forEach(input => input.classList.remove('is-valid'));
-    document.querySelectorAll('.is-invalid').forEach(input => input.classList.remove('is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 }); 
 
 // Inyectar fila clonada del Template HTML

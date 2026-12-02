@@ -23,8 +23,7 @@ document.querySelector("#modal_cuenta").addEventListener("hide.bs.modal", () => 
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-bank");
     
     // Limpiar clases de validación
-    formulario_usar.querySelectorAll('.is-valid').forEach(input => input.classList.remove('is-valid'));
-    formulario_usar.querySelectorAll('.is-invalid').forEach(input => input.classList.remove('is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
     formulario_usar.querySelectorAll('.w-100').forEach(el => el.textContent = "");
     
     // Deshabilitar RIF hasta que se seleccione tipo de documento

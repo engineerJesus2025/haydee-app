@@ -23,12 +23,36 @@ const FormatosVisuales = {
     // Estado de ocupación (Alquilado/Propietario)
     siNo: (valor) => {
         if (valor == 1) {
-            // Alquilado: Azul suave (Primary)
             return ComponentesUI.crearSoftBadge('primary', 'bi-key-fill', 'Alquilado');
         } else {
-            // Propietario: Gris suave (Secondary)
             return ComponentesUI.crearSoftBadge('secondary', 'bi-house-door-fill', 'Propietario');
         }
+    },
+
+    // Vínculo del habitante con el apartamento
+    vinculo: (valor) => {
+        if (!valor) {
+            return ComponentesUI.crearSoftBadge('secondary', 'bi-question-circle', 'Sin especificar');
+        }
+
+        const clave = String(valor).trim().toLowerCase();
+        const textoCapitalizado = String(valor).trim().charAt(0).toUpperCase() + String(valor).trim().slice(1).toLowerCase();
+
+        const configuraciones = {
+            propietario:   { color: 'primary',   icono: 'bi-house-door-fill',  texto: 'Propietario' },
+            inquilino:     { color: 'info',      icono: 'bi-key-fill',         texto: 'Inquilino' },
+            familiar:      { color: 'success',   icono: 'bi-people-fill',      texto: 'Familiar' },
+            residente:     { color: 'secondary', icono: 'bi-person-check-fill', texto: 'Residente' },
+            representante: { color: 'warning',   icono: 'bi-person-badge-fill', texto: 'Representante' }
+        };
+
+        const config = configuraciones[clave] || {
+            color: 'secondary',
+            icono: 'bi-person-fill',
+            texto: textoCapitalizado
+        };
+
+        return ComponentesUI.crearSoftBadge(config.color, config.icono, config.texto);
     }
 };
 
@@ -82,17 +106,17 @@ async function consultarApartamentos() {
         return html;
     };
 
-    // 2. COLUMNAS
+    // COLUMNAS
     const columnas = [
         { formatter: "responsiveCollapse", width: 40, minWidth: 40, hozAlign: "center", resizable: false, headerSort: false, headerHozAlign: "center", },
-        { title: "Nro.", field: "nro_apartamento", formatter: formatoNro, minWidth: 100, responsive: 0 },
+        { title: "Nro.", field: "nro_apartamento", formatter: formatoNro, minWidth: 90, responsive: 0 },
         { title: "Participación", field: "porcentaje_participacion", formatter: formatoPorcentaje, minWidth: 150 },
         { title: "Alquilado", field: "alquilado", formatter: formatoSiNo, minWidth: 150 },
         { 
             title: "Acciones", formatter: formatoBotones, headerSort: false, 
-            hozAlign: "center", vertAlign: "middle", minWidth: 150, 
+            hozAlign: "center", vertAlign: "middle", minWidth: 180, 
             responsive: 0, download: false, headerHozAlign: "center",
-            widthGrow: 2,
+            widthGrow: 5,
             cellClick: function(e, cell) {
                 const btn = e.target.closest('button');
                 if (!btn) return;
@@ -207,7 +231,7 @@ document.getElementById('modal_apartamentos').addEventListener('hide.bs.modal', 
     document.getElementById('titulo_modal').textContent = 'Registrar Apartamento';
     document.getElementById("icono_titulo_modal").setAttribute("class","bi bi-building-add");
     document.getElementById('texto_boton_formulario').textContent = 'Guardar Apartamento';
-    document.querySelectorAll('.is-valid, .is-invalid').forEach(el => el.classList.remove('is-valid', 'is-invalid'));
+    document.querySelectorAll('.is-valid, .is-invalid').forEach(input => input.classList.remove('is-valid', 'is-invalid'));
 });
 
 // VISTA PREVIA DE APARTAMENTO Y HABITANTES
@@ -246,6 +270,7 @@ async function mostrarVistaPrevia(id) {
 function initTablaHabitantes() {
     // FORMATOS VISUALES
     const formatoNro = (cell) => FormatosVisuales.nro(cell.getValue());
+    const formatoVinculo = (cell) => FormatosVisuales.vinculo(cell.getValue());
 
     const formatoBotones = (cell) => {
         let html = `<div class="d-flex justify-content-center flex-wrap gap-2">
@@ -271,10 +296,10 @@ function initTablaHabitantes() {
 
     // COLUMNAS
     const columnas = [
-        { formatter: "responsiveCollapse", width: 40, minWidth: 40, hozAlign: "center", resizable: false, headerSort: false, headerHozAlign: "center", },
+        { formatter: "responsiveCollapse", width: 40, minWidth: 40, hozAlign: "center", resizable: false, headerSort: false, headerHozAlign: "center" },
         { title: "Nombre", field: "nombre", minWidth: 130, responsive: 0 },
         { title: "Apellido", field: "apellido", minWidth: 130 },
-        { title: "Vínculo", field: "tipo_vinculo", minWidth: 130 },
+        { title: "Vínculo", field: "tipo_vinculo", formatter: formatoVinculo, minWidth: 140 },
         { 
             title: "Acciones", formatter: formatoBotones, headerSort: false, 
             hozAlign: "center", vertAlign: "middle", minWidth: 140, responsive: 0, 
@@ -286,7 +311,7 @@ function initTablaHabitantes() {
                 
                 if (btn.classList.contains('vista-previa-habitante')) mostrarVistaPreviaHabitante(id);
                 if (btn.classList.contains('modificar-habitante')) prepararFormularioHabitantes(id);
-                if (btn.classList.contains('eliminar')) confirmarEliminarHabitante(id);
+                if (btn.classList.contains('eliminar-habitante')) confirmarEliminarHabitante(id);
             }
         }
     ];
@@ -399,17 +424,28 @@ async function mostrarVistaPreviaHabitante(id) {
     Validador.procesarRespuesta(respuesta, (respuestaServidor) => {
         const data = respuestaServidor.datos;
 
-        sexoCompleto = data.sexo === "M" ? "Masculino": data.sexo == "F" ? "Femenino" : "";
-        // Datos personales
+        // Datos personales y vínculo
         document.getElementById('vista_nombre').textContent = data.nombre || '';
         document.getElementById('vista_apellido').textContent = data.apellido || '';
-        document.getElementById('vista_cedula').textContent = data.cedula || '';
-        document.getElementById('vista_telefono').textContent = data.telefono || '';
-        document.getElementById('vista_correo').textContent = data.correo || '';
-        document.getElementById('vista_fecha_nacimiento').textContent = FormatoFechas.formatoUsuario(data.fecha_nacimiento);
-        document.getElementById('vista_sexo').textContent = sexoCompleto;
+        document.getElementById('vista_cedula').textContent = data.cedula || 'Sin registrar';
+        document.getElementById('vista_vinculo').innerHTML = FormatosVisuales.vinculo(data.tipo_vinculo);
+
+        document.getElementById('vista_telefono').textContent = data.telefono || 'No registrado';
+        document.getElementById('vista_correo').textContent = data.correo || 'No registrado';
+        document.getElementById('vista_fecha_nacimiento').textContent = data.fecha_nacimiento
+            ? FormatoFechas.formatoUsuario(data.fecha_nacimiento)
+            : 'No registrada';
+
+        if (data.sexo === 'M') {
+            document.getElementById('vista_sexo').innerHTML = ComponentesUI.crearSoftBadge('primary', 'bi-gender-male', 'Masculino');
+        } else if (data.sexo === 'F') {
+            document.getElementById('vista_sexo').innerHTML = ComponentesUI.crearSoftBadge('indigo', 'bi-gender-female', 'Femenino');
+        } else {
+            document.getElementById('vista_sexo').innerHTML = ComponentesUI.crearSoftBadge('secondary', 'bi-question-circle', 'No especificado');
+        }
+
         // Datos del apartamento
-        document.getElementById('vista_apartamento_nro').textContent = data.nro_apartamento ? `Nro ${data.nro_apartamento}` : 'No asignado';
+        document.getElementById('vista_apartamento_nro').textContent = data.nro_apartamento || 'No asignado';
         document.getElementById('vista_apartamento_porcentaje').textContent = data.porcentaje_participacion || '0';
         document.getElementById('vista_apartamento_gas').innerHTML = FormatosVisuales.tiene(data.gas);
         document.getElementById('vista_apartamento_agua').innerHTML = FormatosVisuales.tiene(data.agua);

@@ -7,6 +7,7 @@ use haydee\servicios\Criptografia;
 use haydee\excepciones\ValidacionException;
 use haydee\excepciones\HaydeeException;
 use haydee\excepciones\SeguridadException;
+use haydee\servicios\Sesiones;
 
 $datosPeticion['usuario'] = $datosPeticion['correo'] ?? '';
 $operacion = $operacion ?: 'entrar';
@@ -36,8 +37,11 @@ if (!$resultado['estatus']) {
     throw new SeguridadException($resultado['mensaje'] ?? 'Credenciales incorrectas.', $resultado['codigo_http'] ?? HttpCodigo::NO_AUTORIZADO->value);
 }
 
+$todosLosPermisos = $resultado['datos']['permisos'] ?? [];
+$esAdmin = Sesiones::esAdmin($todosLosPermisos);
 $modulosApp = ['GESTIONAR_PAGOS', 'GESTIONAR_GASTOS', 'GESTIONAR_MENSUALIDAD', 'GESTIONAR_CARTELERA_VIRTUAL'];
-$permisosFiltrados = array_values(array_filter($resultado['datos']['permisos'] ?? [], function($p) use ($modulosApp) {
+
+$permisosFiltrados = array_values(array_filter($todosLosPermisos, function($p) use ($modulosApp) {
     return in_array($p['modulo'], $modulosApp);
 }));
 
@@ -58,7 +62,8 @@ echo json_encode([
         'usuario'    => $resultado['datos']['nombre_completo'] ?? '',
         'rol'        => $resultado['datos']['rol'] ?? '',
         'correo'     => $resultado['datos']['correo'] ?? '',
-        'permisos'   => $permisosFiltrados
+        'permisos'   => $permisosFiltrados,
+        'es_admin' => $esAdmin,
     ],
     'token_jwt'     => $resultado['token_jwt'] ?? '',
     'refresh_token' => $resultado['refresh_token'] ?? ''

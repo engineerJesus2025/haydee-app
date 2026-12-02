@@ -75,9 +75,12 @@ async function validarFormularioCompleto() {
     }
 
     const inputPorcentaje = document.getElementById('porcentaje_demora');
-    if (inputPorcentaje.value && !Patrones.porcentaje.test(inputPorcentaje.value)) {
-        Alertas.mostrar('error', 'Error', 'Porcentaje de interés inválido');
-        return false;
+    if (inputPorcentaje.value !== '') {
+        const porcentajeNum = parseFloat(inputPorcentaje.value);
+        if (!Patrones.porcentaje.test(inputPorcentaje.value) || porcentajeNum < 0 || porcentajeNum > 100) {
+            Alertas.mostrar('error', 'Error', 'El porcentaje de interés debe estar entre 0% y 100%');
+            return false;
+        }
     }
 
     const inputDiaLimite = document.getElementById('dia_limite');

@@ -8,6 +8,9 @@ use haydee\enums\TipoBaseDatos;
 use haydee\enums\HttpCodigo;
 use haydee\excepciones\NegocioException;
 use haydee\servicios\GestorTasa;
+use haydee\servicios\Sesiones;
+use haydee\servicios\Reportes;
+use haydee\ayuda\GestorPDF;
 
 class Pagos extends Conexion
 {
@@ -75,6 +78,7 @@ class Pagos extends Conexion
             'eliminar_pago'           => ['metodo_http' => ['DELETE'], 'campos' => ['id_pago']],
             'modificar_pago'          => ['metodo_http' => ['POST'], 'campos' => ['id_pago', 'apartamento_id', 'observacion', 'mensualidad_id', 'estado', 'tasa_dolar']],
             'escanear_comprobante'    => ['metodo_http' => ['POST'], 'campos' => []],
+            'generar_recibo' => ['metodo_http' => ['GET'], 'campos' => ['id_pago']],
         ];
 
         if (isset($configPorOperacion[$operacion])) {
@@ -203,6 +207,65 @@ class Pagos extends Conexion
         return $param !== null ? $this->$metodo($param) : $this->$metodo();
     }
 
+    /**
+     * Solo el dueño del pago (o un admin) puede modificarlo/eliminarlo.
+     */
+    private function _verificar_ownership_pago(PDO $pdo): void
+    {
+        // Admins no tienen restricción
+        if ((new Sesiones())->esAdmin()) {
+            return;
+        }
+
+        $correo = $_SESSION['usuario'] ?? null;
+        if (empty($correo)) {
+            throw new NegocioException('Sesión inválida.', HttpCodigo::NO_AUTORIZADO->value);
+        }
+
+        $sql = "SELECT 1
+                FROM pagos p
+                INNER JOIN pagos_mensualidad pm ON pm.pago_id = p.id_pago
+                INNER JOIN mensualidad m ON pm.mensualidad_id = m.id_mensualidad
+                INNER JOIN habitantes_apartamentos ha ON ha.apartamento_id = m.apartamento_id
+                INNER JOIN habitantes h ON ha.habitante_id = h.id_habitante
+                WHERE p.id_pago = :id_pago
+                  AND h.correo = :correo
+                  AND p.activo = 1
+                LIMIT 1";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([':id_pago' => $this->id_pago, ':correo' => $correo]);
+
+        if (!$stmt->fetchColumn()) {
+            throw new NegocioException(
+                'No tienes permiso para modificar este pago. Solo puedes gestionar los pagos de tus apartamentos.',
+                HttpCodigo::PROHIBIDO->value
+            );
+        }
+    }
+
+    /**
+     * Un propietario NO puede modificar pagos ya PROCESADOS (una vez aprobado,
+     * solo la administración puede tocarlos). Admin siempre puede.
+     */
+    private function _verificar_estado_editable(PDO $pdo): void
+    {
+        if ((new Sesiones())->esAdmin()) {
+            return;
+        }
+
+        $sql = "SELECT UPPER(estado) FROM pagos WHERE id_pago = :id_pago LIMIT 1";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute([':id_pago' => $this->id_pago]);
+        $estado = $stmt->fetchColumn();
+
+        if ($estado === 'PROCESADO') {
+            throw new NegocioException(
+                'Este pago ya fue aprobado por la administración. Contacta a la junta si necesitas corregirlo.',
+                HttpCodigo::BAD_REQUEST->value
+            );
+        }
+    }
+
     private function _validar_referencias_unicas(?PDO $pdo = null) 
     {
         $detallesConReferencia = array_filter($this->detalles, function($det) {
@@ -262,60 +325,120 @@ class Pagos extends Conexion
 
     private function _validar_monto_contra_deuda(PDO $pdo, float $total_abonado): void
     {
-        $sql = "SELECT deuda_con_mora 
-                FROM vw_estado_cuentas_mensualidad 
-                WHERE id_mensualidad = :id_mensualidad 
+        // Deuda histórica + tasa histórica de la mensualidad
+        $sql = "SELECT vw.deuda_con_mora, pm.tasa_dolar AS tasa_historica
+                FROM vw_estado_cuentas_mensualidad vw
+                INNER JOIN mensualidad m ON vw.id_mensualidad = m.id_mensualidad
+                INNER JOIN periodos_mensualidad pm ON m.periodo_id = pm.id_periodo
+                WHERE vw.id_mensualidad = :id_mensualidad
                 LIMIT 1";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([':id_mensualidad' => $this->mensualidad_id]);
-        $deuda_con_mora = (float) $stmt->fetchColumn();
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($deuda_con_mora <= 0) {
+        $deuda_con_mora_bs = (float) ($row['deuda_con_mora'] ?? 0);
+        $tasa_historica    = (float) ($row['tasa_historica']    ?? 1);
+
+        if ($deuda_con_mora_bs <= 0 || $tasa_historica <= 0) {
             throw new NegocioException(
                 'La mensualidad seleccionada no presenta deuda pendiente o no existe.',
                 HttpCodigo::BAD_REQUEST->value
             );
         }
 
-        // Tolerancia de 1 céntimo
-        if (round($total_abonado, 2) > round($deuda_con_mora, 2)) {
-            throw new NegocioException(
-                'El monto total a pagar (' . number_format($total_abonado, 2, '.', '') . ' Bs) ' .
-                'no puede superar la deuda pendiente de la mensualidad (' .
-                number_format($deuda_con_mora, 2, '.', '') . ' Bs).',
-                HttpCodigo::BAD_REQUEST->value
-            );
+        $tasa_actual = (float)($this->tasa_dolar ?? GestorTasa::obtener());
+
+        // Deuda en USD (histórico real, invariante)
+        $deuda_usd = $deuda_con_mora_bs / $tasa_historica;
+
+        // Sumar pagos PENDIENTES ya registrados sobre esta misma mensualidad.
+        // Se excluye el pago que se está modificando para no contar doble.
+        $excluirPago = '';
+        $params = [':id_mensualidad' => $this->mensualidad_id];
+
+        if (!empty($this->id_pago)) {
+            $excluirPago = 'AND p.id_pago <> :id_pago_actual';
+            $params[':id_pago_actual'] = (int) $this->id_pago;
+        }
+
+        $sqlPend = "SELECT COALESCE(SUM(pm2.monto_abonado / p2.tasa_dolar), 0) AS pendiente_usd
+                    FROM pagos_mensualidad pm2
+                    INNER JOIN pagos p2 ON pm2.pago_id = p2.id_pago
+                    WHERE pm2.mensualidad_id = :id_mensualidad
+                      AND p2.activo = 1
+                      AND UPPER(p2.estado) = '" . EstadoPago::PENDIENTE->value . "'
+                      {$excluirPago}
+                    FOR UPDATE";
+        $stmtPend = $pdo->prepare($sqlPend);
+        $stmtPend->execute($params);
+        $pendiente_usd = (float) $stmtPend->fetchColumn();
+
+        // Deuda comprometida = deuda original − pendientes → en Bs actuales
+        $deuda_comprometida_usd = max(0.0, $deuda_usd - $pendiente_usd);
+        $deuda_comprometida_bs  = $deuda_comprometida_usd * $tasa_actual;
+
+        // Validación con tolerancia de 10 céntimos (redondeo)
+        if (round($total_abonado, 2) > (round($deuda_comprometida_bs, 2) + 0.10)) {
+            $mensaje  = 'El monto total a pagar (' . number_format($total_abonado, 2, ',', '.') . ' Bs) ';
+            $mensaje .= 'no puede superar la deuda comprometida de la mensualidad (';
+            $mensaje .= number_format($deuda_comprometida_bs, 2, ',', '.') . ' Bs a la tasa actual).';
+
+            if ($pendiente_usd > 0.01) {
+                $pendiente_bs_actual = $pendiente_usd * $tasa_actual;
+                $mensaje .= ' Ya tienes ' . number_format($pendiente_bs_actual, 2, ',', '.')
+                         . ' Bs en pagos pendientes de aprobación.';
+            }
+
+            throw new NegocioException($mensaje, HttpCodigo::BAD_REQUEST->value);
         }
     }
 
     public function _consultarMensualidadPendiente()
     {
         $tasa_actual = GestorTasa::obtener();
-        
-        $sql = "SELECT 
-            vw.id_mensualidad,
-            vw.monto_cuota      AS monto,
-            vw.mes,
-            vw.anio,
-            vw.deuda_pendiente  AS pendiente,
-            vw.deuda_con_mora   AS deuda_con_mora_bs,
-            pm.tasa_dolar       AS tasa_historica, -- Enviamos la tasa histórica
-            m.porcentaje_interes,
-            m.limite_mensualidad,
-            :tasa_actual        AS tasa_actual
-        FROM vw_estado_cuentas_mensualidad vw
-        INNER JOIN mensualidad m ON m.id_mensualidad = vw.id_mensualidad
-        INNER JOIN periodos_mensualidad pm ON pm.id_periodo = m.periodo_id
-        WHERE vw.apartamento_id = :id_apartamento 
-          AND UPPER(vw.estado_pago) = 'PENDIENTE'
-          AND m.activo = 1
-          AND pm.activo = 1
-        ORDER BY vw.anio ASC, vw.mes ASC";
+
+        $sql = "SELECT
+                    vw.id_mensualidad,
+                    vw.monto_cuota      AS monto,
+                    vw.mes,
+                    vw.anio,
+                    vw.deuda_pendiente  AS pendiente,
+                    vw.deuda_con_mora   AS deuda_con_mora_bs,
+                    pm.tasa_dolar       AS tasa_historica,
+                    m.porcentaje_interes,
+                    m.limite_mensualidad,
+                    :tasa_actual        AS tasa_actual,
+
+                    (vw.deuda_con_mora / pm.tasa_dolar) AS deuda_usd,
+                    COALESCE(pendientes.total_pendiente_usd, 0) AS pendiente_usd,
+                    GREATEST(
+                        0,
+                        (vw.deuda_con_mora / pm.tasa_dolar) - COALESCE(pendientes.total_pendiente_usd, 0)
+                    ) AS deuda_comprometida_usd
+
+                FROM vw_estado_cuentas_mensualidad vw
+                INNER JOIN mensualidad m ON m.id_mensualidad = vw.id_mensualidad
+                INNER JOIN periodos_mensualidad pm ON pm.id_periodo = m.periodo_id
+                LEFT JOIN (
+                    SELECT pm2.mensualidad_id,
+                           SUM(pm2.monto_abonado / p2.tasa_dolar) AS total_pendiente_usd
+                    FROM pagos_mensualidad pm2
+                    INNER JOIN pagos p2 ON pm2.pago_id = p2.id_pago
+                    WHERE p2.activo = 1
+                      AND UPPER(p2.estado) = '" . EstadoPago::PENDIENTE->value . "'
+                    GROUP BY pm2.mensualidad_id
+                ) pendientes ON pendientes.mensualidad_id = vw.id_mensualidad
+                WHERE vw.apartamento_id = :id_apartamento
+                  AND UPPER(vw.estado_pago) = '" . EstadoPago::PENDIENTE->value . "'
+                  AND m.activo = 1
+                  AND pm.activo = 1
+                ORDER BY vw.anio ASC, vw.mes ASC";
 
         $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
         $stmt->bindParam(':id_apartamento', $this->apartamento_id, PDO::PARAM_INT);
         $stmt->bindParam(':tasa_actual', $tasa_actual);
         $stmt->execute();
+
         return ['estatus' => true, 'datos' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
     }
 
@@ -424,6 +547,65 @@ class Pagos extends Conexion
         ]);
         $cabecera['maximo_editable'] = (float) ($stmtMax->fetchColumn() ?: 0);
 
+        // Flags de ownership para el frontend        
+        $cabecera['puede_editar']   = false;
+        $cabecera['puede_eliminar'] = false;
+
+        $esAdmin = (new Sesiones())->esAdmin();
+        $correo  = $_SESSION['usuario'] ?? null;
+        $estadoUpper = strtoupper($cabecera['estado'] ?? '');
+
+        // Solo PENDIENTE editables por propietario
+        $estadosEditables = [EstadoPago::PENDIENTE->value];
+        $estadoEditable   = in_array($estadoUpper, $estadosEditables, true);
+
+        if ($esAdmin) {
+            $cabecera['puede_editar']   = true;
+            $cabecera['puede_eliminar'] = true;
+        } elseif ($estadoEditable && !empty($correo)) {
+            $sqlOwn = "SELECT 1
+                       FROM pagos p
+                       INNER JOIN pagos_mensualidad pm ON pm.pago_id = p.id_pago
+                       INNER JOIN mensualidad m ON pm.mensualidad_id = m.id_mensualidad
+                       INNER JOIN habitantes_apartamentos ha ON ha.apartamento_id = m.apartamento_id
+                       INNER JOIN habitantes h ON ha.habitante_id = h.id_habitante
+                       WHERE p.id_pago = :id_pago
+                         AND h.correo = :correo
+                         AND p.activo = 1
+                       LIMIT 1";
+            $stmtOwn = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sqlOwn);
+            $stmtOwn->execute([':id_pago' => $this->id_pago, ':correo' => $correo]);
+
+            if ($stmtOwn->fetchColumn()) {
+                $cabecera['puede_editar']   = true;
+                $cabecera['puede_eliminar'] = true;
+            }
+        }
+
+        $cabecera['analisis_fraude'] = null;
+        $cabecera['metadatos_ocr']   = null;
+
+        if ($esAdmin) {
+            $sqlOcr = "SELECT analisis_fraude, metadatos
+                       FROM comprobantes_ocr
+                       WHERE id_pago = :id_pago
+                         AND origen_tipo = 'pago'
+                       ORDER BY id DESC
+                       LIMIT 1";
+            $stmtOcr = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sqlOcr);
+            $stmtOcr->execute([':id_pago' => $this->id_pago]);
+            $rowOcr = $stmtOcr->fetch(PDO::FETCH_ASSOC);
+
+            if ($rowOcr) {
+                $cabecera['analisis_fraude'] = !empty($rowOcr['analisis_fraude'])
+                    ? json_decode($rowOcr['analisis_fraude'], true)
+                    : null;
+                $cabecera['metadatos_ocr'] = !empty($rowOcr['metadatos'])
+                    ? json_decode($rowOcr['metadatos'], true)
+                    : null;
+            }
+        }
+
         return ['estatus' => true, 'datos' => $cabecera];
     }
 
@@ -467,7 +649,7 @@ class Pagos extends Conexion
             $tasa_transaccion = $this->tasa_dolar ?? 1;
             $sqlHead = "INSERT INTO pagos (estado, observacion, tasa_dolar, activo) VALUES (:est, :obs, :tasa, 1)";
             $stmtHead = $pdo->prepare($sqlHead);
-            $estado = $this->estado ?? 'PENDIENTE';
+            $estado = $this->estado ?? EstadoPago::PENDIENTE->value;
             $obs = $this->observacion ?? 'Pago registrado por sistema';
             $stmtHead->execute([':est' => $estado, ':obs' => $obs, ':tasa' => $tasa_transaccion]);
             $id_pago = $pdo->lastInsertId();
@@ -527,10 +709,13 @@ class Pagos extends Conexion
             throw new NegocioException('No se recibieron detalles para el pago.', HttpCodigo::BAD_REQUEST->value);
         }
 
-        $pdo = $this->get_conex(TipoBaseDatos::NEGOCIO);
         try {
+            $pdo = $this->get_conex(TipoBaseDatos::NEGOCIO);
             $pdo->exec("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
             $pdo->beginTransaction();
+
+            $this->_verificar_ownership_pago($pdo);
+            $this->_verificar_estado_editable($pdo);
 
             $sqlCheck = "SELECT estado FROM pagos WHERE id_pago = :id LIMIT 1 FOR UPDATE";
             $stmtCheck = $pdo->prepare($sqlCheck);
@@ -632,23 +817,27 @@ class Pagos extends Conexion
         }
     }
 
-    private function _distribuir_abono_cascada($pdo, $id_pago, $total_abonado)
+        private function _distribuir_abono_cascada($pdo, $id_pago, $total_abonado)
     {
-        $remanente = $total_abonado;
-        $estadoProcesado = EstadoPago::PROCESADO->value;
-
+        $tasa_transaccion = (float)($this->tasa_dolar ?? 1);
+        // Convertimos el monto total pagado (Bs actuales) a Dólares
+        $remanente_usd = $total_abonado / $tasa_transaccion;
+        
         $sqlDeudas = "SELECT 
-                        id_mensualidad, 
-                        deuda_con_mora as deuda_actual
-                    FROM vw_estado_cuentas_mensualidad 
-                    WHERE apartamento_id = :apt_id 
-                      AND CONCAT(anio, LPAD(mes, 2, '0')) >= (
+                        vw.id_mensualidad, 
+                        vw.deuda_usd, 
+                        pm.tasa_dolar as tasa_historica
+                    FROM vw_estado_cuentas_mensualidad vw
+                    INNER JOIN mensualidad m ON vw.id_mensualidad = m.id_mensualidad
+                    INNER JOIN periodos_mensualidad pm ON m.periodo_id = pm.id_periodo
+                    WHERE vw.apartamento_id = :apt_id 
+                      AND CONCAT(vw.anio, LPAD(vw.mes, 2, '0')) >= (
                           SELECT CONCAT(per.anio, LPAD(per.mes, 2, '0')) 
                           FROM mensualidad m2 
                           JOIN periodos_mensualidad per ON m2.periodo_id = per.id_periodo
                           WHERE m2.id_mensualidad = :mens_id_inicio
                       )
-                    ORDER BY anio ASC, mes ASC
+                    ORDER BY vw.anio ASC, vw.mes ASC
                     FOR UPDATE;";
         
         $stmtDeudas = $pdo->prepare($sqlDeudas);
@@ -662,23 +851,37 @@ class Pagos extends Conexion
         $stmtRel = $pdo->prepare("INSERT INTO pagos_mensualidad (pago_id, mensualidad_id, monto_abonado) VALUES (:pago_id, :mens_id, :monto_abonado)");
 
         foreach ($meses_pendientes as $mes) {
-            if ($remanente <= 0) break; 
+            if ($remanente_usd <= 0.001) break; 
 
-            $deuda = (float)$mes['deuda_actual'];
-            if ($deuda <= 0) continue;
+            $deuda_usd = (float)$mes['deuda_usd'];
+            $tasa_hist = (float)$mes['tasa_historica'];
+            
+            if ($deuda_usd <= 0) continue;
 
-            $abono_aplicar = ($remanente >= $deuda) ? $deuda : $remanente;
+            $abono_usd = ($remanente_usd >= $deuda_usd) ? $deuda_usd : $remanente_usd;
+            
+            $abono_bs_historico = $abono_usd * $tasa_hist;
 
             $stmtRel->execute([
                 ':pago_id' => $id_pago, 
                 ':mens_id' => $mes['id_mensualidad'],
-                ':monto_abonado' => $abono_aplicar
+                ':monto_abonado' => $abono_bs_historico
             ]);
 
-            $remanente -= $abono_aplicar;
+            $remanente_usd -= $abono_usd;
         }
 
-        if ($remanente > 0) {
+        if ($remanente_usd > 0.001) {
+            $sqlTasaOriginal = "SELECT pm.tasa_dolar 
+                                FROM mensualidad m 
+                                JOIN periodos_mensualidad pm ON m.periodo_id = pm.id_periodo 
+                                WHERE m.id_mensualidad = :mens_id";
+            $stmtTasaOrig = $pdo->prepare($sqlTasaOriginal);
+            $stmtTasaOrig->execute([':mens_id' => $this->mensualidad_id]);
+            $tasa_original = (float)$stmtTasaOrig->fetchColumn() ?: $tasa_transaccion;
+            
+            $abono_bs_remanente = $remanente_usd * $tasa_original;
+
             $stmtRemanente = $pdo->prepare("
                 INSERT INTO pagos_mensualidad (pago_id, mensualidad_id, monto_abonado) 
                 VALUES (:pago_id, :mens_id, :monto)
@@ -687,17 +890,29 @@ class Pagos extends Conexion
             $stmtRemanente->execute([
                 ':pago_id' => $id_pago, 
                 ':mens_id' => $this->mensualidad_id,
-                ':monto' => $remanente
+                ':monto' => $abono_bs_remanente
             ]);
         }
     }
 
     private function _eliminar_pago()
     {
-        $sql = "UPDATE pagos SET activo = 0, estado = '" . EstadoPago::ANULADO->value . "' WHERE id_pago = :id";
-        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
-        $stmt->execute([':id' => $this->id_pago]);
-        return ['estatus' => true, 'mensaje' => 'Pago anulado correctamente'];
+        $pdo = $this->get_conex(TipoBaseDatos::NEGOCIO);
+        $pdo->beginTransaction();
+        try {
+            $this->_verificar_ownership_pago($pdo);
+            $this->_verificar_estado_editable($pdo);
+            
+            $sql = "UPDATE pagos SET activo = 0 WHERE id_pago = :id";
+            $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+
+            $stmt->execute([':id' => $this->id_pago]);
+            $pdo->commit();
+            return ['estatus' => true, 'mensaje' => 'Pago anulado correctamente'];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
     }
 
     private function _consultar_por_mes_anio($params)
@@ -844,4 +1059,159 @@ class Pagos extends Conexion
         $stmt->execute([':id' => $idDetalle]);
         return $stmt->fetchColumn();
     }
+
+    /**
+     * Devuelve las mensualidades pendientes de un apartamento ordenadas
+     * Se usa en el OCR
+     */
+    public function obtenerMensualidadesPendientesPorApartamento(int $apartamentoId): array
+    {
+        $sql = "SELECT
+                    vw.id_mensualidad,
+                    vw.monto_cuota,
+                    vw.deuda_con_mora,
+                    vw.deuda_pendiente,
+                    vw.mes,
+                    vw.anio,
+                    pm.tasa_dolar AS tasa_historica
+                FROM vw_estado_cuentas_mensualidad vw
+                INNER JOIN mensualidad m           ON m.id_mensualidad = vw.id_mensualidad
+                INNER JOIN periodos_mensualidad pm ON pm.id_periodo    = m.periodo_id
+                WHERE vw.apartamento_id = :apt_id
+                  AND vw.estado_pago = '" . EstadoPago::PENDIENTE->value . "'
+                  AND m.activo = 1
+                  AND pm.activo = 1
+                ORDER BY vw.anio ASC, vw.mes ASC";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':apt_id' => $apartamentoId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Referencias registradas en los últimos N meses (para contexto R1).
+     */
+    public function obtenerReferenciasRecientes(int $meses = 24): array
+    {
+        $sql = "SELECT DISTINCT ib.referencia
+                FROM ingresos_bancarios ib
+                INNER JOIN detalles_pagos dp ON ib.detalle_pago_id = dp.id_detalle_pago
+                INNER JOIN pagos p           ON dp.pago_id = p.id_pago
+                WHERE p.activo = 1
+                  AND ib.referencia IS NOT NULL
+                  AND ib.referencia <> ''
+                  AND dp.fecha >= DATE_SUB(CURDATE(), INTERVAL :meses MONTH)";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->bindValue(':meses', $meses, PDO::PARAM_INT);
+        $stmt->execute();
+        return array_values(array_filter($stmt->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    /**
+     * Info de una mensualidad concreta (para derivar mes_cobro desde el select).
+     */
+    public function obtenerInfoMensualidad(int $idMensualidad): ?array
+    {
+        $sql = "SELECT id_mensualidad, monto_cuota, mes, anio, deuda_pendiente, deuda_con_mora
+                FROM vw_estado_cuentas_mensualidad
+                WHERE id_mensualidad = :id
+                LIMIT 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':id' => $idMensualidad]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ?: null;
+    }
+
+    /**
+     * Cuota esperada del apartamento. Prioriza el mes indicado; si no existe
+     * la cuota pendiente de ese mes, cae a la más antigua pendiente.
+     */
+    public function obtenerCuotaEsperadaPorApartamento(int $apartamentoId, ?string $mesCobro = null): ?float
+    {
+        if ($mesCobro !== null) {
+            $sql = "SELECT deuda_con_mora
+                    FROM vw_estado_cuentas_mensualidad
+                    WHERE apartamento_id = :apt
+                      AND estado_pago = '" . EstadoPago::PENDIENTE->value . "'
+                      AND CONCAT(anio, '-', LPAD(mes, 2, '0')) = :mes
+                    LIMIT 1";
+            $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+            $stmt->execute([':apt' => $apartamentoId, ':mes' => $mesCobro]);
+            $v = $stmt->fetchColumn();
+            if ($v !== false && $v !== null) return (float) $v;
+        }
+
+        $sql = "SELECT deuda_con_mora
+                FROM vw_estado_cuentas_mensualidad
+                WHERE apartamento_id = :apt AND estado_pago = '" . EstadoPago::PENDIENTE->value . "'
+                ORDER BY anio ASC, mes ASC LIMIT 1";
+        $stmt = $this->get_conex(TipoBaseDatos::NEGOCIO)->prepare($sql);
+        $stmt->execute([':apt' => $apartamentoId]);
+        $v = $stmt->fetchColumn();
+        return ($v !== false && $v !== null) ? (float) $v : null;
+    }
+    
+    /**
+     * Genera el recibo PDF de un pago.
+     * Solo propietario (de sus apartamentos) o admin.
+     * Solo PROCESADO — no se emite recibo de pagos pendientes/rechazados.
+     * Se usa en la app
+     */
+    private function _generar_recibo_pago()
+    {
+        $pdo = $this->get_conex(TipoBaseDatos::NEGOCIO);
+
+        // 1) Existe y está activo
+        $stmt = $pdo->prepare("SELECT estado FROM pagos WHERE id_pago = :id AND activo = 1 LIMIT 1");
+        $stmt->execute([':id' => $this->id_pago]);
+        $estado = $stmt->fetchColumn();
+
+        if (!$estado) {
+            throw new NegocioException('Pago no encontrado.', HttpCodigo::NO_ENCONTRADO->value);
+        }
+
+        if (strtoupper($estado) !== 'PROCESADO') {
+            throw new NegocioException(
+                'Solo se puede generar recibo de pagos aprobados por la administración.',
+                HttpCodigo::BAD_REQUEST->value
+            );
+        }
+
+        // Ownership
+        $this->_verificar_ownership_pago($pdo);
+
+        // Reusar la query del web vía Reportes
+        $reportes = new Reportes();
+        $reportes->set_id_pago((int) $this->id_pago);
+        $res = $reportes->realizar_consulta('consultar_recibo_pago');
+
+        if (!$res['estatus']) {
+            throw new NegocioException(
+                $res['mensaje'] ?? 'No se pudo ensamblar el recibo.',
+                HttpCodigo::BAD_REQUEST->value
+            );
+        }
+
+        // Generar PDF (base64)
+        $rutaVista = ROOT_PATH . '/vista/reportes/reportes_pdf/pdf/recibo_pago_pdf.php';
+        if (!is_file($rutaVista)) {
+            throw new NegocioException('Template del recibo no disponible.', HttpCodigo::ERROR_INTERNO->value);
+        }
+
+        $pdf = GestorPDF::generarBase64($rutaVista, [
+            'detalles_recibo' => $res['datos'],
+            'meses_nombres'   => ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
+                                  'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'],
+        ]);
+
+        return [
+            'estatus' => true,
+            'datos'   => [
+                'pdf_base64'     => $pdf['pdf_base64'],
+                'nombre_archivo' => 'recibo_pago_' . $res['datos']['id_pago'] . '_' . date('Ymd_His') . '.pdf',
+                'mime'           => 'application/pdf',
+                'tamano_bytes'   => $pdf['tamano_bytes'],
+            ],
+        ];
+    }
+
 }

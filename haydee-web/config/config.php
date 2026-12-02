@@ -35,6 +35,9 @@ if (!defined('VAPID_PRIVATE_KEY')) define('VAPID_PRIVATE_KEY', $_ENV['VAPID_PRIV
 
 if (!defined('JWT_SECRET')) define('JWT_SECRET', $_ENV['JWT_SECRET'] ?? '');
 
+if (!defined('HAYDEE_API_KEY')) define('HAYDEE_API_KEY', $_ENV['HAYDEE_API_KEY'] ?? '');
+if (!defined('HAYDEE_OCR_URL')) define('HAYDEE_OCR_URL', $_ENV['HAYDEE_OCR_URL'] ?? '');
+
 if (!defined('URL_BASE')) define('URL_BASE', $_ENV['URL_BASE'] ?? '/condominios-haydee/haydee-web/');
 if (!defined('ENTORNO')) define('ENTORNO', $_ENV['ENTORNO'] ?? 'local');
 
