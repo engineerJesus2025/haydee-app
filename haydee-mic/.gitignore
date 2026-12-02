@@ -46,3 +46,6 @@ _basura_a_borrar/
 Thumbs.db
 .DS_Store
 desktop.ini
+
+dataset/
+test/dataset/
