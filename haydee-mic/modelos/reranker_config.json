@@ -1,0 +1,6 @@
+{
+  "monto_detectado":   { "modo": "activo", "modelo": "modelo_monto_detectado.pkl"   },
+  "numero_referencia": { "modo": "activo", "modelo": "modelo_numero_referencia.pkl" },
+  "banco_origen":      { "modo": "red_neuronal",    "modelo": "modelo_banco_origen_mlp.pkl" },
+  "fecha_operacion":   { "modo": "apagado",    "modelo": null                            }
+}

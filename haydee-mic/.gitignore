@@ -1,2 +1,48 @@
-img/*
-venv/*
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Entornos virtuales 
+.venv/
+venv/
+env/
+env.bak/
+img/
+
+# Secretos 
+.env
+.env.local
+.env.*.local
+
+data/*
+!data/ground_truth.json
+!data/ground_truth_extendido.json
+
+# Solo los backups y el histórico se ignoran.
+modelos/*.backup_*
+modelos/*.pkl.backup_*
+modelos/historico/
+
+reportes/
+
+*.zip
+*.rar
+*.7z
+*.tar
+*.tar.gz
+*.log
+*.tmp
+*.bak
+
+_basura_a_borrar/
+
+# Sistema 
+Thumbs.db
+.DS_Store
+desktop.ini

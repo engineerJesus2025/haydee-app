@@ -1,0 +1,96 @@
+
+========================================================================
+MONTO_DETECTADO
+========================================================================
+  [desplegado] modelo_monto_detectado.pkl -> Pipeline[StandardScaler -> LogisticRegression]
+
+  [MLP-4 paralelo (anexo / modo 'mlp')] archivo: modelo_monto_detectado_mlp.pkl
+  Neuronas ocultas: 4
+  Features: ['longitud', 'tiene_coma', 'tiene_punto', 'es_entero', 'empieza_con_cero', 'prev_monto', 'prev_bs', 'next_bs', 'pos_rel', 'plausible']
+  W1: 10×4 = 40 pesos + 4 sesgos
+  W2: 4×1 = 4 pesos + 1 sesgo
+
+ neurona |   longitud tiene_coma tiene_punt  es_entero empieza_co prev_monto    prev_bs    next_bs    pos_rel  plausible |  sesgo
+--------------------------------------------------------------------------------------------------------------------------------
+       0 |       1.73      -2.25      -2.33       0.76      -0.07       0.85       0.95      -0.79      -0.64      -1.01 |    1.50
+       1 |      -0.10      -2.18       1.51      -3.53       3.19      -1.40       0.00      -2.23      -0.92      -4.87 |   -0.60
+       2 |       1.14      -2.59      -2.86       0.93       0.25      -1.11      -1.43      -0.22       2.55       1.08 |    3.04
+       3 |       3.59       0.20      -0.05       0.33      -2.81      -0.36       0.31      -0.43       0.11       3.00 |    1.39
+
+  ¿A qué atiende cada neurona? (top-3 features por |peso|):
+    Neurona 0: tiene_punto(-2.33), tiene_coma(-2.25), longitud(+1.73)
+    Neurona 1: plausible(-4.87), es_entero(-3.53), empieza_con_cero(+3.19)
+    Neurona 2: tiene_punto(-2.86), tiene_coma(-2.59), pos_rel(+2.55)
+    Neurona 3: longitud(+3.59), plausible(+3.00), empieza_con_cero(-2.81)
+
+========================================================================
+NUMERO_REFERENCIA
+========================================================================
+  [desplegado] modelo_numero_referencia.pkl -> HistGradientBoostingClassifier
+
+  [MLP-4 paralelo (anexo / modo 'mlp')] archivo: modelo_numero_referencia_mlp.pkl
+  Neuronas ocultas: 4
+  Features: ['longitud', 'solo_digitos', 'long_numerica', 'empieza_con_cero', 'prev_ref', 'prev_operacion', 'es_codigo_banco', 'pos_rel']
+  W1: 8×4 = 32 pesos + 4 sesgos
+  W2: 4×1 = 4 pesos + 1 sesgo
+
+ neurona |   longitud solo_digit long_numer empieza_co   prev_ref prev_opera es_codigo_    pos_rel |  sesgo
+----------------------------------------------------------------------------------------------------------
+       0 |      -4.54      -0.42      -4.26       8.47       2.29       4.81      -0.05      -1.62 |   -6.45
+       1 |      -4.33      -0.42      -4.62      -0.17     -11.10       9.49       0.35       2.79 |   14.43
+       2 |       5.10      -0.54       4.23       1.07      -1.91       4.58      -0.37      -2.41 |   11.09
+       3 |       1.37       0.45       1.82      11.76       5.69       6.34       0.02      -0.99 |   -5.13
+
+  ¿A qué atiende cada neurona? (top-3 features por |peso|):
+    Neurona 0: empieza_con_cero(+8.47), prev_operacion(+4.81), longitud(-4.54)
+    Neurona 1: prev_ref(-11.10), prev_operacion(+9.49), long_numerica(-4.62)
+    Neurona 2: longitud(+5.10), prev_operacion(+4.58), long_numerica(+4.23)
+    Neurona 3: empieza_con_cero(+11.76), prev_operacion(+6.34), prev_ref(+5.69)
+
+========================================================================
+BANCO_ORIGEN
+========================================================================
+  [desplegado] modelo_banco_origen.pkl -> Pipeline[StandardScaler -> LogisticRegression]
+
+  [MLP-4 paralelo (anexo / modo 'mlp')] archivo: modelo_banco_origen_mlp.pkl
+  Neuronas ocultas: 4
+  Features: ['es_conocido', 'longitud', 'empieza_01', 'prev_banco', 'prev_origen', 'prev_destino', 'pos_rel']
+  W1: 7×4 = 28 pesos + 4 sesgos
+  W2: 4×1 = 4 pesos + 1 sesgo
+
+ neurona | es_conocid   longitud empieza_01 prev_banco prev_orige prev_desti    pos_rel |  sesgo
+-----------------------------------------------------------------------------------------------
+       0 |       0.32      -0.35       0.56      -0.25      -1.96      -1.41      -4.17 |    6.80
+       1 |       2.56      -0.35       1.38       0.40       3.66      -1.06       0.08 |    1.06
+       2 |       5.35      -0.45       3.25      -0.18       1.03       0.13      -4.27 |    1.60
+       3 |      -0.49       0.37       0.43      -0.17      -0.03       0.02      -2.10 |   -1.17
+
+  ¿A qué atiende cada neurona? (top-3 features por |peso|):
+    Neurona 0: pos_rel(-4.17), prev_origen(-1.96), prev_destino(-1.41)
+    Neurona 1: prev_origen(+3.66), es_conocido(+2.56), empieza_01(+1.38)
+    Neurona 2: es_conocido(+5.35), pos_rel(-4.27), empieza_01(+3.25)
+    Neurona 3: pos_rel(-2.10), es_conocido(-0.49), empieza_01(+0.43)
+
+========================================================================
+FECHA_OPERACION
+========================================================================
+  [desplegado] modelo_fecha_operacion.pkl -> Pipeline[StandardScaler -> LogisticRegression]
+
+  [MLP-4 paralelo (anexo / modo 'mlp')] archivo: modelo_fecha_operacion_mlp.pkl
+  Neuronas ocultas: 4
+  Features: ['longitud', 'prev_fecha', 'anio_plausible', 'pos_rel']
+  W1: 4×4 = 16 pesos + 4 sesgos
+  W2: 4×1 = 4 pesos + 1 sesgo
+
+ neurona |   longitud prev_fecha anio_plaus    pos_rel |  sesgo
+--------------------------------------------------------------
+       0 |      -0.21      -0.59       1.64       0.57 |    0.39
+       1 |       0.77      -0.59      -1.06      -0.49 |   -0.66
+       2 |       0.40      -0.76      -2.01      -0.55 |    2.32
+       3 |       0.17       0.63       1.43      -0.54 |   -0.05
+
+  ¿A qué atiende cada neurona? (top-3 features por |peso|):
+    Neurona 0: anio_plausible(+1.64), prev_fecha(-0.59), pos_rel(+0.57)
+    Neurona 1: anio_plausible(-1.06), longitud(+0.77), prev_fecha(-0.59)
+    Neurona 2: anio_plausible(-2.01), prev_fecha(-0.76), pos_rel(-0.55)
+    Neurona 3: anio_plausible(+1.43), prev_fecha(+0.63), pos_rel(-0.54)

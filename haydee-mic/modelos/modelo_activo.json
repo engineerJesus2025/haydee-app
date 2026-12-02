@@ -1,0 +1,56 @@
+{
+  "campo_modelos": {
+    "monto_detectado": {
+      "archivo": "modelo_monto_detectado_v20261129.pkl",
+      "version": "v20261129",
+      "fecha_promocion": "2026-11-29T17:10:29",
+      "metricas": {
+        "accuracy": 0.9914675767918089,
+        "f1": 0.9665327978580991,
+        "n_holdout": 5860
+      }
+    },
+    "numero_referencia": {
+      "archivo": "modelo_numero_referencia_v20261129.pkl",
+      "version": "v20261129",
+      "fecha_promocion": "2026-11-29T17:11:46",
+      "metricas": {
+        "accuracy": 0.978634109118657,
+        "f1": 0.966183574879227,
+        "n_holdout": 2621
+      }
+    },
+    "banco_origen": {
+      "archivo": "modelo_banco_origen_v20261129.pkl",
+      "version": "v20261129",
+      "fecha_promocion": "2026-11-29T17:12:52",
+      "metricas": {
+        "accuracy": 0.9844119036372225,
+        "f1": 0.9604790419161676,
+        "n_holdout": 4234
+      }
+    },
+    "banco_origen_mlp": {
+      "archivo": "modelo_banco_origen_mlp_v20261129.pkl",
+      "version": "v20261129",
+      "fecha_promocion": "2026-11-29T17:13:00",
+      "metricas": {
+        "accuracy": 0.9801606046291923,
+        "f1": 0.9502958579881656,
+        "n_holdout": 4234
+      }
+    },
+    "fecha_operacion": {
+      "archivo": "modelo_fecha_operacion_v20261129.pkl",
+      "version": "v20261129",
+      "fecha_promocion": "2026-11-29T17:13:03",
+      "metricas": {
+        "accuracy": 0.20024875621890548,
+        "f1": 0.33367875647668394,
+        "n_holdout": 3216
+      }
+    }
+  },
+  "version_global": "v20261129",
+  "fecha_actualizacion": "2026-11-29T17:13:03"
+}

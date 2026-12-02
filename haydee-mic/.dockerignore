@@ -1,0 +1,26 @@
+tests/
+.pytest_cache/
+__pycache__/
+*.pyc
+.git/
+.ipynb_checkpoints/
+*.backup_*
+
+# Datos y reportes: no se necesitan en la imagen
+data/
+reportes/
+ml/
+scripts/
+docs/
+_basura_a_borrar/
+*.zip
+*.rar
+
+# No copiar backups ni versiones viejas de modelos
+modelos/*.backup_*
+modelos/modelo_*_v[0-9]*.pkl
+
+# No copiar README extendido ni configs de desarrollo
+*.md
+!README.md
+.env*
